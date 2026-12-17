@@ -10,7 +10,8 @@
 
     <artifactId>artifactdeployer</artifactId>
     <packaging>hpi</packaging>
-    <name>Jenkins Artifact Deployer Plugin</name>
+    <name>Artifact Deployer</name>
+    <description>Deploy build artifacts from the workspace to a file location outside of JENKINS_HOME.</description>
     <version>${revision}${changelist}</version>
     <url>https://github.com/jenkinsci/artifactdeployer-plugin</url>
 

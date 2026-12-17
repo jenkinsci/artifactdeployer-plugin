@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (1.4)
+
+* Require Jenkins 2.568.3 or newer and Java 21 or newer
+* Add an option to the build step to fail the build when there are no files to deploy
+* Fix CSRF and permission check issues reported by the Jenkins security scan
+* Fix deployment failing on macOS and on Java 21 agents with `NoSuchFieldError: Pointer.SIZE` (#186, #174, #179). File permissions are now copied with Java instead of the outdated `jna-posix` library, and the plugin no longer bundles Ant, JNA or `jna-posix`
+* Fix the "download" link on the Deployed Artifacts page, which returned 404
+* Refuse an empty Remote File Location, and refuse a relative one when "Clean-up remote directory before deployment" is enabled, to prevent deleting the agent's working directory (#161)
+* Build and test with Java 21 and Java 25
+* Rewrite the README with usage, options and limitations
+
 ## Release 1.3
 
 * Migrate documentation to GitHub
