@@ -31,14 +31,14 @@ THE SOFTWARE.
             <table width="100%">
 
                 <f:entry field="includes" title="${%Artifacts to deploy}">
-                    <f:textbox name="artifactdeployer.entry.includes" value="${deployedArtifact.includes}"/>
+                    <f:textbox name="artifactdeployer.entry.includes" value="${deployedArtifact.includes}" checkDependsOn="basedir" checkMethod="post"/>
                 </f:entry>
 
-                <f:advanced>
-                    <f:entry field="basedir" title="${%Basedir}">
-                        <f:textbox name="artifactdeployer.entry.basedir" value="${deployedArtifact.basedir}"/>
-                    </f:entry>
-                </f:advanced>
+                <f:entry field="basedir" title="${%Basedir}">
+                    <f:textbox name="artifactdeployer.entry.basedir"
+                            value="${deployedArtifact.basedir}"
+                            checkDependsOn="includes excludes"/>
+                </f:entry>
 
                 <f:entry field="remote" title="${%Remote File Location}">
                     <f:textbox name="artifactdeployer.entry.remote" value="${deployedArtifact.remote}"/>
@@ -47,7 +47,7 @@ THE SOFTWARE.
                 <f:advanced>
 
                     <f:entry field="excludes" title="${%Excludes}">
-                        <f:textbox name="artifactdeployer.entry.excludes" value="${deployedArtifact.excludes}"/>
+                        <f:textbox name="artifactdeployer.entry.excludes" value="${deployedArtifact.excludes}" checkDependsOn="basedir" checkMethod="post"/>
                     </f:entry>
 
                     <f:entry field="flatten">

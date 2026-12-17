@@ -22,8 +22,6 @@
  */
 package org.jenkinsci.plugins.artifactdeployer;
 
-import groovy.lang.Binding;
-import groovy.lang.GroovyShell;
 import hudson.Extension;
 import hudson.FilePath;
 import hudson.Launcher;
@@ -36,19 +34,19 @@ import hudson.tasks.Publisher;
 import hudson.tasks.Recorder;
 import hudson.util.DescribableList;
 import hudson.util.FormValidation;
+import java.io.IOException;
+import java.io.Serializable;
+import java.util.*;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.QueryParameter;
+import hudson.RelativePath;
 import org.kohsuke.stapler.verb.POST;
-
-import java.io.IOException;
-import java.io.Serializable;
-import java.util.*;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * @author Gregory Boissinot
@@ -62,13 +60,11 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
     public ArtifactDeployerPublisher(List<ArtifactDeployerEntry> deployedArtifact, boolean deployEvenBuildFail) {
         this.entries = deployedArtifact;
         this.deployEvenBuildFail = deployEvenBuildFail;
-        if (this.entries == null)
-            this.entries = Collections.emptyList();
+        if (this.entries == null) this.entries = Collections.emptyList();
     }
 
     public Object readResolve() {
-        if (this.entries == null)
-            this.entries = Collections.emptyList();
+        if (this.entries == null) this.entries = Collections.emptyList();
         return this;
     }
 
@@ -90,18 +86,18 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
                 run.save();
                 return result;
             }
-
         };
     }
 
     @Override
-    public boolean perform(hudson.model.AbstractBuild<?, ?> build, hudson.Launcher launcher, hudson.model.BuildListener listener) throws java.lang.InterruptedException, java.io.IOException {
+    public boolean perform(
+            hudson.model.AbstractBuild<?, ?> build, hudson.Launcher launcher, hudson.model.BuildListener listener)
+            throws java.lang.InterruptedException, java.io.IOException {
         if (!(build.getProject() instanceof MatrixConfiguration)) {
             return _perform(build, launcher, listener);
         }
         return true;
     }
-
 
     private boolean isPerformDeployment(AbstractBuild build) {
         Result result = build.getResult();
@@ -112,27 +108,33 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
 
         if (result == null) {
             return true;
-        }
-        else {
+        } else {
             return result.isBetterOrEqualTo(Result.UNSTABLE);
         }
     }
 
-    private boolean _perform(hudson.model.AbstractBuild<?, ?> build, hudson.Launcher launcher, hudson.model.BuildListener listener) throws java.lang.InterruptedException, java.io.IOException {
+    private boolean _perform(
+            hudson.model.AbstractBuild<?, ?> build, hudson.Launcher launcher, hudson.model.BuildListener listener)
+            throws java.lang.InterruptedException, java.io.IOException {
 
         if (isPerformDeployment(build)) {
 
             listener.getLogger().println("[ArtifactDeployer] - Starting deployment from the post-action ...");
             DeployedArtifactsActionManager deployedArtifactsService = DeployedArtifactsActionManager.getInstance();
-            ArtifactDeployerBuildAction artifactDeployerBuildActionAction = deployedArtifactsService.getOrCreateAction(build);
+            ArtifactDeployerBuildAction artifactDeployerBuildActionAction =
+                    deployedArtifactsService.getOrCreateAction(build);
             Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts;
             try {
-                int currentTotalDeployedCounter = artifactDeployerBuildActionAction.getDeployedArtifactsInfo().size();
+                int currentTotalDeployedCounter = artifactDeployerBuildActionAction
+                        .getDeployedArtifactsInfo()
+                        .size();
                 deployedArtifacts = processDeployment(build, listener, currentTotalDeployedCounter);
             } catch (ArtifactDeployerException ae) {
                 listener.getLogger().println("[ArtifactDeployer] - [ERROR] - Failed to deploy. " + ae.getMessage());
                 if (ae.getCause() != null) {
-                    listener.getLogger().println("[ArtifactDeployer] - [ERROR] - " + ae.getCause().getMessage());
+                    listener.getLogger()
+                            .println("[ArtifactDeployer] - [ERROR] - "
+                                    + ae.getCause().getMessage());
                 }
                 build.setResult(Result.FAILURE);
                 return false;
@@ -144,7 +146,9 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
         return true;
     }
 
-    private Map<Integer, List<ArtifactDeployerVO>> processDeployment(AbstractBuild<?, ?> build, final BuildListener listener, int currentNbDeployedArtifacts) throws ArtifactDeployerException {
+    private Map<Integer, List<ArtifactDeployerVO>> processDeployment(
+            AbstractBuild<?, ?> build, final BuildListener listener, int currentNbDeployedArtifacts)
+            throws ArtifactDeployerException {
 
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
         FilePath workspace = build.getWorkspace();
@@ -170,7 +174,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             final boolean flatten = entry.isFlatten();
             new ArtifactDeployerManager().validateRemote(outputPath, entry.isDeleteRemote());
 
-            //Creating the remote directory
+            // Creating the remote directory
             final FilePath outputFilePath = new FilePath(workspace.getChannel(), outputPath);
             try {
                 outputFilePath.mkdirs();
@@ -180,21 +184,21 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
                 throw new ArtifactDeployerException(String.format("Can't create the directory '%s'", outputPath), ie);
             }
 
-            //Deleting files to remote directory if necessary
+            // Deleting files to remote directory if necessary
             boolean deletedPreviously = entry.isDeleteRemote();
             if (deletedPreviously) {
                 try {
                     outputFilePath.deleteContents();
                 } catch (IOException ioe) {
-                    throw new ArtifactDeployerException(String.format("Can't delete contents of '%s'", outputPath), ioe);
+                    throw new ArtifactDeployerException(
+                            String.format("Can't delete contents of '%s'", outputPath), ioe);
                 } catch (InterruptedException ie) {
                     throw new ArtifactDeployerException(String.format("Can't delete contents of '%s'", outputPath), ie);
                 }
             }
 
-
-            ArtifactDeployerCopy deployerCopy =
-                    new ArtifactDeployerCopy(listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
+            ArtifactDeployerCopy deployerCopy = new ArtifactDeployerCopy(
+                    listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
             ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
             FilePath basedirFilPath = deployerManager.getBasedirFilePath(workspace, basedir);
             List<ArtifactDeployerVO> results;
@@ -207,8 +211,9 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             }
 
             if (isFailNoFilesDeploy(results, entry)) {
-                throw new ArtifactDeployerException("Can't find any artifacts to deploy with the following configuration :"
-                        + printConfiguration(includes, excludes, basedirFilPath.getRemote(), outputPath));
+                throw new ArtifactDeployerException(
+                        "Can't find any artifacts to deploy with the following configuration :"
+                                + printConfiguration(includes, excludes, basedirFilPath.getRemote(), outputPath));
             }
 
             numberOfCurrentDeployedArtifacts += results.size();
@@ -267,7 +272,8 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
         public void onDeleted(AbstractBuild build) {
 
             @SuppressWarnings("unchecked")
-            DescribableList<Publisher, Descriptor<Publisher>> projectPublishers = build.getProject().getPublishersList();
+            DescribableList<Publisher, Descriptor<Publisher>> projectPublishers =
+                    build.getProject().getPublishersList();
             Iterator<Publisher> it = projectPublishers.iterator();
             ArtifactDeployerPublisher artifactDeployerPublisher = null;
             while (it.hasNext()) {
@@ -282,19 +288,22 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             }
 
             if (artifactDeployerPublisher != null) {
-                ArtifactDeployerBuildAction artifactDeployerBuildAction = build.getAction(ArtifactDeployerBuildAction.class);
+                ArtifactDeployerBuildAction artifactDeployerBuildAction =
+                        build.getAction(ArtifactDeployerBuildAction.class);
                 if (artifactDeployerBuildAction != null) {
-                    Map<Integer, List<ArtifactDeployerVO>> info = artifactDeployerBuildAction.getDeployedArtifactsInfo();
+                    Map<Integer, List<ArtifactDeployerVO>> info =
+                            artifactDeployerBuildAction.getDeployedArtifactsInfo();
                     if (info != null) {
                         for (ArtifactDeployerEntry entry : artifactDeployerPublisher.getEntries()) {
-                            //Delete output
+                            // Delete output
                             if (entry.isDeleteRemoteArtifacts()) {
                                 List<ArtifactDeployerVO> listArtifacts = info.get(entry.getUniqueId());
                                 if (listArtifacts != null) {
                                     for (ArtifactDeployerVO vo : listArtifacts) {
                                         FilePath workspace = build.getWorkspace();
-                                        if (workspace != null){
-                                            FilePath remoteArtifactPath = new FilePath(workspace.getChannel(), vo.getRemotePath());
+                                        if (workspace != null) {
+                                            FilePath remoteArtifactPath =
+                                                    new FilePath(workspace.getChannel(), vo.getRemotePath());
                                             try {
                                                 if (remoteArtifactPath != null && remoteArtifactPath.exists()) {
                                                     remoteArtifactPath.deleteRecursive();
@@ -303,7 +312,8 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
                                                 FilePath parent = remoteArtifactPath.getParent();
                                                 boolean rest;
                                                 do {
-                                                    rest = parent.exists() && parent.list().size() == 0;
+                                                    rest = parent.exists()
+                                                            && parent.list().size() == 0;
                                                     if (rest) {
                                                         parent.delete();
                                                     }
@@ -318,16 +328,13 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
                                         }
                                     }
                                 }
-
                             }
                         }
                     }
                 }
             }
-
         }
     }
-
 
     @Extension
     @SuppressWarnings("unused")
@@ -346,22 +353,44 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
         }
 
         @POST
-        public FormValidation doCheckIncludes(@AncestorInPath AbstractProject project, @QueryParameter String value) throws IOException {
+        public FormValidation doCheckIncludes(
+                @AncestorInPath AbstractProject project,
+                @QueryParameter String value,
+                @RelativePath("..") @QueryParameter String basedir)
+                throws IOException {
             project.checkPermission(Item.CONFIGURE);
-            return FilePath.validateFileMask(project.getSomeWorkspace(), value);
+
+            FilePath workspace = project.getSomeWorkspace();
+            if (workspace != null && basedir != null && !basedir.trim().isEmpty()) {
+                workspace = workspace.child(basedir);
+            }
+
+            return FilePath.validateFileMask(workspace, value);
         }
 
         @POST
-        public FormValidation doCheckExcludes(@AncestorInPath AbstractProject project, @QueryParameter String value) throws IOException {
+        public FormValidation doCheckExcludes(
+                @AncestorInPath AbstractProject project,
+                @QueryParameter String value,
+                @RelativePath("..") @QueryParameter String basedir)
+                throws IOException {
             project.checkPermission(Item.CONFIGURE);
-            if (value == null || value.trim().length() == 0) {
+
+            if (value == null || value.trim().isEmpty()) {
                 return FormValidation.ok();
             }
-            return FilePath.validateFileMask(project.getSomeWorkspace(), value);
+
+            FilePath workspace = project.getSomeWorkspace();
+            if (workspace != null && basedir != null && !basedir.trim().isEmpty()) {
+                workspace = workspace.child(basedir);
+            }
+
+            return FilePath.validateFileMask(workspace, value);
         }
 
         @POST
-        public FormValidation doCheckRemote(@AncestorInPath AbstractProject project, @QueryParameter String value) throws IOException {
+        public FormValidation doCheckRemote(@AncestorInPath AbstractProject project, @QueryParameter String value)
+                throws IOException {
             if (project != null) {
                 project.checkPermission(Item.CONFIGURE);
             }
@@ -371,5 +400,4 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             return FormValidation.ok();
         }
     }
-
 }

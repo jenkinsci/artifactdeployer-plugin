@@ -22,8 +22,6 @@
  */
 package org.jenkinsci.plugins.artifactdeployer;
 
-import groovy.lang.Binding;
-import groovy.lang.GroovyShell;
 import hudson.Extension;
 import hudson.FilePath;
 import hudson.Launcher;
@@ -33,19 +31,19 @@ import hudson.tasks.BuildStepDescriptor;
 import hudson.tasks.Builder;
 import hudson.util.DescribableList;
 import hudson.util.FormValidation;
+import java.io.IOException;
+import java.io.Serializable;
+import java.util.*;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.QueryParameter;
+import hudson.RelativePath;
 import org.kohsuke.stapler.verb.POST;
-
-import java.io.IOException;
-import java.io.Serializable;
-import java.util.*;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * @author Gregory Boissinot
@@ -55,19 +53,29 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
     ArtifactDeployerEntry entry;
 
     @DataBoundConstructor
-    public ArtifactDeployerBuilder(String includes, String basedir, String excludes, String remote, boolean flatten, boolean deleteRemote, boolean deleteRemoteArtifacts, boolean failNoFilesDeploy) {
-        this.entry = new ArtifactDeployerEntry(includes, basedir, excludes, remote, flatten, deleteRemote, deleteRemoteArtifacts, failNoFilesDeploy);
+    public ArtifactDeployerBuilder(
+            String includes,
+            String basedir,
+            String excludes,
+            String remote,
+            boolean flatten,
+            boolean deleteRemote,
+            boolean deleteRemoteArtifacts,
+            boolean failNoFilesDeploy) {
+        this.entry = new ArtifactDeployerEntry(
+                includes, basedir, excludes, remote, flatten, deleteRemote, deleteRemoteArtifacts, failNoFilesDeploy);
     }
 
-    public ArtifactDeployerBuilder() {
-    }
+    public ArtifactDeployerBuilder() {}
 
     @Override
-    public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+    public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+            throws InterruptedException, IOException {
 
         listener.getLogger().println("[ArtifactDeployer] - Starting deployment from the build step ...");
         DeployedArtifactsActionManager deployedArtifactsService = DeployedArtifactsActionManager.getInstance();
-        ArtifactDeployerBuildAction artifactDeployerBuildActionAction = deployedArtifactsService.getOrCreateAction(build);
+        ArtifactDeployerBuildAction artifactDeployerBuildActionAction =
+                deployedArtifactsService.getOrCreateAction(build);
         final FilePath workspace = build.getWorkspace();
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts;
         try {
@@ -75,7 +83,9 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         } catch (ArtifactDeployerException ae) {
             listener.getLogger().println("[ArtifactDeployer] - [ERROR] -  Failed to deploy. " + ae.getMessage());
             if (ae.getCause() != null) {
-                listener.getLogger().println("[ArtifactDeployer] - [ERROR] - " + ae.getCause().getMessage());
+                listener.getLogger()
+                        .println("[ArtifactDeployer] - [ERROR] - "
+                                + ae.getCause().getMessage());
             }
             build.setResult(Result.FAILURE);
             return false;
@@ -87,7 +97,9 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         return true;
     }
 
-    private Map<Integer, List<ArtifactDeployerVO>> processDeployment(final AbstractBuild<?, ?> build, final BuildListener listener, FilePath workspace) throws IOException, InterruptedException {
+    private Map<Integer, List<ArtifactDeployerVO>> processDeployment(
+            final AbstractBuild<?, ?> build, final BuildListener listener, FilePath workspace)
+            throws IOException, InterruptedException {
 
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
         final String includes = build.getEnvironment(listener).expand(entry.getIncludes());
@@ -97,7 +109,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         final boolean flatten = entry.isFlatten();
         new ArtifactDeployerManager().validateRemote(outputPath, entry.isDeleteRemote());
 
-        //Creating the remote directory
+        // Creating the remote directory
         final FilePath outputFilePath = new FilePath(workspace.getChannel(), outputPath);
         try {
             outputFilePath.mkdirs();
@@ -105,7 +117,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
             throw new ArtifactDeployerException(String.format("Can't create the directory '%s'", outputPath), ioe);
         }
 
-        //Deleting files to remote directory if necessary
+        // Deleting files to remote directory if necessary
         boolean deletedPreviously = entry.isDeleteRemote();
         if (deletedPreviously) {
             try {
@@ -115,12 +127,13 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
             }
         }
 
-        //Copying files to remote directory
+        // Copying files to remote directory
         DeployedArtifactsActionManager deployedArtifactsService = DeployedArtifactsActionManager.getInstance();
-        ArtifactDeployerBuildAction artifactDeployerBuildActionAction = deployedArtifactsService.getOrCreateAction(build);
+        ArtifactDeployerBuildAction artifactDeployerBuildActionAction =
+                deployedArtifactsService.getOrCreateAction(build);
         int numberOfCurrentDeployedArtifacts = artifactDeployerBuildActionAction.getDeployedArtifactsCount();
-        ArtifactDeployerCopy deployerCopy =
-                new ArtifactDeployerCopy(listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
+        ArtifactDeployerCopy deployerCopy = new ArtifactDeployerCopy(
+                listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
         ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
         FilePath basedirFilePath = deployerManager.getBasedirFilePath(workspace, basedir);
         List<ArtifactDeployerVO> results = basedirFilePath.act(deployerCopy);
@@ -166,7 +179,6 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         this.entry = entry;
     }
 
-
     @Extension
     @SuppressWarnings("unused")
     public static final class DeleteRemoteArtifactFromBuilder extends RunListener<AbstractBuild> {
@@ -184,7 +196,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
             DescribableList<Builder, Descriptor<Builder>> projectBuilders = freeStyleProject.getBuildersList();
             Iterator<Builder> it = projectBuilders.iterator();
 
-            //Compute ArtifactDeployerBuilder elements
+            // Compute ArtifactDeployerBuilder elements
             List<ArtifactDeployerBuilder> artifactDeployerBuilders = new ArrayList<ArtifactDeployerBuilder>();
             while (it.hasNext()) {
                 Builder builder = it.next();
@@ -194,28 +206,36 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
                 }
             }
 
-            //Process all ArtifactDeployerBuilder instance
+            // Process all ArtifactDeployerBuilder instance
             for (ArtifactDeployerBuilder artifactDeployerBuilder : artifactDeployerBuilders) {
-                ArtifactDeployerBuildAction artifactDeployerBuildAction = build.getAction(ArtifactDeployerBuildAction.class);
+                ArtifactDeployerBuildAction artifactDeployerBuildAction =
+                        build.getAction(ArtifactDeployerBuildAction.class);
                 if (artifactDeployerBuildAction != null) {
-                    Map<Integer, List<ArtifactDeployerVO>> info = artifactDeployerBuildAction.getDeployedArtifactsInfo();
+                    Map<Integer, List<ArtifactDeployerVO>> info =
+                            artifactDeployerBuildAction.getDeployedArtifactsInfo();
                     if (info != null) {
                         ArtifactDeployerEntry entry = artifactDeployerBuilder.getEntry();
 
-                        //Delete output directly
+                        // Delete output directly
                         if (entry.isDeleteRemoteArtifacts()) {
                             List<ArtifactDeployerVO> listArtifacts = info.get(entry.getUniqueId());
                             if (listArtifacts != null) {
                                 FilePath workspace = build.getWorkspace();
                                 if (workspace != null) {
                                     for (ArtifactDeployerVO vo : listArtifacts) {
-                                        FilePath remoteArtifactPath = new FilePath(workspace.getChannel(), vo.getRemotePath());
+                                        FilePath remoteArtifactPath =
+                                                new FilePath(workspace.getChannel(), vo.getRemotePath());
                                         try {
                                             if (remoteArtifactPath.exists()) {
                                                 remoteArtifactPath.deleteRecursive();
                                             }
 
-                                            if (remoteArtifactPath.getParent().exists() && remoteArtifactPath.getParent().list().size() == 0) {
+                                            if (remoteArtifactPath.getParent().exists()
+                                                    && remoteArtifactPath
+                                                                    .getParent()
+                                                                    .list()
+                                                                    .size()
+                                                            == 0) {
                                                 remoteArtifactPath.getParent().delete();
                                             }
 
@@ -227,12 +247,10 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
                                     }
                                 }
                             }
-
                         }
                     }
                 }
             }
-
         }
     }
 
@@ -253,22 +271,44 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         }
 
         @POST
-        public FormValidation doCheckIncludes(@AncestorInPath AbstractProject project, @QueryParameter String value) throws IOException {
+        public FormValidation doCheckIncludes(
+                @AncestorInPath AbstractProject project,
+                @QueryParameter String value,
+                @RelativePath("..") @QueryParameter String basedir)
+                throws IOException {
             project.checkPermission(Item.CONFIGURE);
-            return FilePath.validateFileMask(project.getSomeWorkspace(), value);
+
+            FilePath workspace = project.getSomeWorkspace();
+            if (workspace != null && basedir != null && !basedir.trim().isEmpty()) {
+                workspace = workspace.child(basedir);
+            }
+
+            return FilePath.validateFileMask(workspace, value);
         }
 
         @POST
-        public FormValidation doCheckExcludes(@AncestorInPath AbstractProject project, @QueryParameter String value) throws IOException {
+        public FormValidation doCheckExcludes(
+                @AncestorInPath AbstractProject project,
+                @QueryParameter String value,
+                @RelativePath("..") @QueryParameter String basedir)
+                throws IOException {
             project.checkPermission(Item.CONFIGURE);
-            if (value == null || value.trim().length() == 0) {
+
+            if (value == null || value.trim().isEmpty()) {
                 return FormValidation.ok();
             }
-            return FilePath.validateFileMask(project.getSomeWorkspace(), value);
+
+            FilePath workspace = project.getSomeWorkspace();
+            if (workspace != null && basedir != null && !basedir.trim().isEmpty()) {
+                workspace = workspace.child(basedir);
+            }
+
+            return FilePath.validateFileMask(workspace, value);
         }
 
         @POST
-        public FormValidation doCheckRemote(@AncestorInPath AbstractProject project, @QueryParameter String value) throws IOException {
+        public FormValidation doCheckRemote(@AncestorInPath AbstractProject project, @QueryParameter String value)
+                throws IOException {
             if (project != null) {
                 project.checkPermission(Item.CONFIGURE);
             }

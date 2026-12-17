@@ -59,5 +59,4 @@ public class ArtifactDeployerProjectAction implements Action {
         }
         return latestSuccessfulBuild.getNumber();
     }
-
 }

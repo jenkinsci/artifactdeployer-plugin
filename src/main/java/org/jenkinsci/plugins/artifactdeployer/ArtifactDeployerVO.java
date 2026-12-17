@@ -37,8 +37,7 @@ public class ArtifactDeployerVO implements Serializable {
 
     private String remotePath;
 
-    public ArtifactDeployerVO() {
-    }
+    public ArtifactDeployerVO() {}
 
     public int getId() {
         return id;
@@ -71,5 +70,4 @@ public class ArtifactDeployerVO implements Serializable {
     public void setRemotePath(String remotePath) {
         this.remotePath = remotePath;
     }
-
 }

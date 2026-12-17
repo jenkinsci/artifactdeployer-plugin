@@ -24,14 +24,13 @@ package org.jenkinsci.plugins.artifactdeployer;
 
 import hudson.model.AbstractBuild;
 import hudson.model.Item;
-import org.kohsuke.stapler.StaplerRequest2;
-import org.kohsuke.stapler.StaplerResponse2;
-import org.kohsuke.stapler.verb.GET;
-
 import jakarta.servlet.ServletException;
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
+import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.StaplerResponse2;
+import org.kohsuke.stapler.verb.GET;
 
 /**
  * @author Gregory Boissinot
@@ -51,7 +50,8 @@ public class DeployedArtifactsResult {
     @SuppressWarnings("unused")
     public Collection<ArtifactDeployerVO> getAllArtifacts() {
 
-        Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo = artifactDeployerBuildAction.getDeployedArtifactsInfo();
+        Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo =
+                artifactDeployerBuildAction.getDeployedArtifactsInfo();
 
         Comparator<ArtifactDeployerVO> comparator = new Comparator<ArtifactDeployerVO>() {
             public int compare(ArtifactDeployerVO artifactDeployer1, ArtifactDeployerVO artifactDeployer2) {
@@ -79,7 +79,8 @@ public class DeployedArtifactsResult {
 
     @SuppressWarnings("unused")
     @GET
-    public void doDownload(final StaplerRequest2 request, final StaplerResponse2 response) throws IOException, ServletException {
+    public void doDownload(final StaplerRequest2 request, final StaplerResponse2 response)
+            throws IOException, ServletException {
         getOwner().checkPermission(Item.READ);
 
         String restOfPath = request.getRestOfPath();
@@ -92,14 +93,18 @@ public class DeployedArtifactsResult {
             int id = Integer.parseInt(restOfPath.split(artifactPattenLink)[1]);
             ArtifactDeployerVO selectedArtifact = getArtifactDeployerVO(id);
             if (selectedArtifact != null) {
-                response.setHeader("Content-Disposition", "attachment;filename=\"" + selectedArtifact.getFileName() + "\"");
-                response.serveFile(request, new File(selectedArtifact.getRemotePath()).toURI().toURL());
+                response.setHeader(
+                        "Content-Disposition", "attachment;filename=\"" + selectedArtifact.getFileName() + "\"");
+                response.serveFile(
+                        request,
+                        new File(selectedArtifact.getRemotePath()).toURI().toURL());
             }
         }
     }
 
     private ArtifactDeployerVO getArtifactDeployerVO(int id) {
-        Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo = artifactDeployerBuildAction.getDeployedArtifactsInfo();
+        Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo =
+                artifactDeployerBuildAction.getDeployedArtifactsInfo();
         for (List<ArtifactDeployerVO> entryList : deployedArtifactsInfo.values()) {
             for (ArtifactDeployerVO entry : entryList) {
                 if (entry.getId() == id) {
@@ -109,5 +114,4 @@ public class DeployedArtifactsResult {
         }
         return null;
     }
-
 }

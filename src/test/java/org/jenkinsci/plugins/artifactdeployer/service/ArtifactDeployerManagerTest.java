@@ -1,16 +1,15 @@
 package org.jenkinsci.plugins.artifactdeployer.service;
 
-import hudson.FilePath;
-import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Files;
-import java.nio.file.Path;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import hudson.FilePath;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class ArtifactDeployerManagerTest {
 
@@ -43,10 +42,8 @@ class ArtifactDeployerManagerTest {
         ArtifactDeployerManager manager = new ArtifactDeployerManager();
         FilePath workspace = new FilePath(tempDir.toFile());
 
-        ArtifactDeployerException exception = assertThrows(
-                ArtifactDeployerException.class,
-                () -> manager.getBasedirFilePath(workspace, "missing")
-        );
+        ArtifactDeployerException exception =
+                assertThrows(ArtifactDeployerException.class, () -> manager.getBasedirFilePath(workspace, "missing"));
 
         assertEquals("The basedir path 'missing' from the workspace doesn't exist.", exception.getMessage());
     }
@@ -56,11 +53,10 @@ class ArtifactDeployerManagerTest {
         ArtifactDeployerManager manager = new ArtifactDeployerManager();
 
         for (String blank : new String[] {null, "", "   "}) {
-            ArtifactDeployerException exception = assertThrows(
-                    ArtifactDeployerException.class,
-                    () -> manager.validateRemote(blank, false)
-            );
-            assertEquals("The Remote File Location is empty. Set it to the directory to deploy to.", exception.getMessage());
+            ArtifactDeployerException exception =
+                    assertThrows(ArtifactDeployerException.class, () -> manager.validateRemote(blank, false));
+            assertEquals(
+                    "The Remote File Location is empty. Set it to the directory to deploy to.", exception.getMessage());
         }
     }
 
@@ -69,12 +65,13 @@ class ArtifactDeployerManagerTest {
         ArtifactDeployerManager manager = new ArtifactDeployerManager();
 
         for (String relative : new String[] {".", "deploy", "../out"}) {
-            ArtifactDeployerException exception = assertThrows(
-                    ArtifactDeployerException.class,
-                    () -> manager.validateRemote(relative, true)
-            );
-            assertEquals(String.format("The Remote File Location '%s' is not an absolute path. "
-                    + "Use an absolute path when 'Clean-up remote directory before deployment' is enabled.", relative),
+            ArtifactDeployerException exception =
+                    assertThrows(ArtifactDeployerException.class, () -> manager.validateRemote(relative, true));
+            assertEquals(
+                    String.format(
+                            "The Remote File Location '%s' is not an absolute path. "
+                                    + "Use an absolute path when 'Clean-up remote directory before deployment' is enabled.",
+                            relative),
                     exception.getMessage());
         }
     }
@@ -88,7 +85,8 @@ class ArtifactDeployerManagerTest {
     void validateRemote_whenAbsoluteWithCleanUp_shouldPass() {
         ArtifactDeployerManager manager = new ArtifactDeployerManager();
 
-        for (String absolute : new String[] {"/nfs/build/deploy/1", "C:\\deploy\\1", "D:/deploy", "\\\\server\\share\\deploy"}) {
+        for (String absolute :
+                new String[] {"/nfs/build/deploy/1", "C:\\deploy\\1", "D:/deploy", "\\\\server\\share\\deploy"}) {
             manager.validateRemote(absolute, true);
         }
     }

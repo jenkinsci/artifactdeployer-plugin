@@ -27,8 +27,7 @@ package org.jenkinsci.plugins.artifactdeployer;
  */
 public class ArtifactDeployerException extends RuntimeException {
 
-    public ArtifactDeployerException() {
-    }
+    public ArtifactDeployerException() {}
 
     public ArtifactDeployerException(String s) {
         super(s);

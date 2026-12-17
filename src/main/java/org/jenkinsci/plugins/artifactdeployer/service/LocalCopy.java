@@ -22,11 +22,6 @@
  */
 package org.jenkinsci.plugins.artifactdeployer.service;
 
-import org.apache.tools.ant.BuildException;
-import org.apache.tools.ant.taskdefs.Copy;
-import org.apache.tools.ant.types.FileSet;
-import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
-
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -39,6 +34,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.apache.tools.ant.BuildException;
+import org.apache.tools.ant.taskdefs.Copy;
+import org.apache.tools.ant.types.FileSet;
+import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
 
 /**
  * @author Gregory Boissinot
@@ -47,7 +46,8 @@ public class LocalCopy {
 
     private static final Logger LOGGER = Logger.getLogger(LocalCopy.class.getName());
 
-    public List<File> copyAndGetNumbers(FileSet fileSet, boolean flatten, File target) throws ArtifactDeployerException {
+    public List<File> copyAndGetNumbers(FileSet fileSet, boolean flatten, File target)
+            throws ArtifactDeployerException {
 
         class CopyImpl extends Copy {
 
@@ -80,7 +80,7 @@ public class LocalCopy {
         CopyImpl copyTask = new CopyImpl();
         copyTask.setTodir(target);
         copyTask.addFileset(fileSet);
-        //Do not overwrite file: the plugin has the delete content directory previously
+        // Do not overwrite file: the plugin has the delete content directory previously
         copyTask.setOverwrite(false);
         copyTask.setIncludeEmptyDirs(true);
         copyTask.setFlatten(flatten);
@@ -110,5 +110,4 @@ public class LocalCopy {
             LOGGER.log(Level.FINE, "Could not copy the permissions of " + source + " to " + target, e);
         }
     }
-
 }

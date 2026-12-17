@@ -23,9 +23,8 @@
 package org.jenkinsci.plugins.artifactdeployer.service;
 
 import hudson.model.AbstractBuild;
-import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerBuildAction;
-
 import java.io.Serializable;
+import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerBuildAction;
 
 /**
  * @author Gregory Boissinot
@@ -34,8 +33,7 @@ public class DeployedArtifactsActionManager implements Serializable {
 
     private static DeployedArtifactsActionManager INSTANCE = new DeployedArtifactsActionManager();
 
-    private DeployedArtifactsActionManager() {
-    }
+    private DeployedArtifactsActionManager() {}
 
     public static DeployedArtifactsActionManager getInstance() {
         return INSTANCE;
@@ -50,6 +48,4 @@ public class DeployedArtifactsActionManager implements Serializable {
         }
         return action;
     }
-
 }
-

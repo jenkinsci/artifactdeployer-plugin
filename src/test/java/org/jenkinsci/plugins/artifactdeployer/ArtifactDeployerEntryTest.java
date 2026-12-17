@@ -1,27 +1,19 @@
 package org.jenkinsci.plugins.artifactdeployer;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.Test;
+
 class ArtifactDeployerEntryTest {
 
     @Test
     void constructorAndGetters_shouldReturnConfiguredValues() {
-        ArtifactDeployerEntry entry = new ArtifactDeployerEntry(
-                "**/*.jar",
-                "target",
-                "**/*.tmp",
-                "/remote",
-                true,
-                true,
-                true,
-                true
-        );
+        ArtifactDeployerEntry entry =
+                new ArtifactDeployerEntry("**/*.jar", "target", "**/*.tmp", "/remote", true, true, true, true);
 
         assertEquals("**/*.jar", entry.getIncludes());
         assertEquals("target", entry.getBasedir());

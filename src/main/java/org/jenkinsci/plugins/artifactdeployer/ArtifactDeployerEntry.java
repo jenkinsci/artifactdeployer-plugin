@@ -22,10 +22,8 @@
  */
 package org.jenkinsci.plugins.artifactdeployer;
 
-import org.apache.commons.lang.StringUtils;
-import org.kohsuke.stapler.DataBoundConstructor;
-
 import java.io.Serializable;
+import org.kohsuke.stapler.DataBoundConstructor;
 
 /**
  * @author Gregory Boissinot
@@ -37,6 +35,7 @@ public class ArtifactDeployerEntry implements Serializable {
     @Deprecated
     @SuppressWarnings("unused")
     private transient String id;
+
     @Deprecated
     @SuppressWarnings("unused")
     private transient boolean deletingRemote;
@@ -48,15 +47,22 @@ public class ArtifactDeployerEntry implements Serializable {
     private boolean flatten;
     private boolean deleteRemote;
     private boolean deleteRemoteArtifacts;
-    private transient boolean deleteRemoteArtifactsByScript=false;
+    private transient boolean deleteRemoteArtifactsByScript = false;
     private String groovyExpression;
     private boolean failNoFilesDeploy;
 
-    public ArtifactDeployerEntry() {
-    }
+    public ArtifactDeployerEntry() {}
 
     @DataBoundConstructor
-    public ArtifactDeployerEntry(String includes, String basedir, String excludes, String remote, boolean flatten, boolean deleteRemote, boolean deleteRemoteArtifacts, boolean failNoFilesDeploy) {
+    public ArtifactDeployerEntry(
+            String includes,
+            String basedir,
+            String excludes,
+            String remote,
+            boolean flatten,
+            boolean deleteRemote,
+            boolean deleteRemoteArtifacts,
+            boolean failNoFilesDeploy) {
         this.includes = includes;
         this.basedir = basedir;
         this.excludes = excludes;
@@ -109,7 +115,6 @@ public class ArtifactDeployerEntry implements Serializable {
     }
 
     @SuppressWarnings("unused")
-
     public boolean isFailNoFilesDeploy() {
         return failNoFilesDeploy;
     }
@@ -176,5 +181,4 @@ public class ArtifactDeployerEntry implements Serializable {
         result = 31 * result + (failNoFilesDeploy ? 1 : 0);
         return result;
     }
-
 }
