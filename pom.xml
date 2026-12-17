@@ -12,7 +12,7 @@
     <packaging>hpi</packaging>
     <name>Artifact Deployer</name>
     <description>Deploy build artifacts from the workspace to a file location outside of JENKINS_HOME.</description>
-    <version>${revision}${changelist}</version>
+    <version>${changelist}</version>
     <url>https://github.com/jenkinsci/artifactdeployer-plugin</url>
 
     <licenses>
@@ -23,8 +23,7 @@
     </licenses>
 
     <properties>
-        <revision>1.4</revision>
-        <changelist>-SNAPSHOT</changelist>
+        <changelist>999999-SNAPSHOT</changelist>
         <gitHubRepo>jenkinsci/artifactdeployer-plugin</gitHubRepo>
         <hpi.bundledArtifacts></hpi.bundledArtifacts>
         <hpi.strictBundledArtifacts>true</hpi.strictBundledArtifacts>
