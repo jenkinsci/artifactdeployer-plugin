@@ -26,11 +26,33 @@ import hudson.FilePath;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
 
 import java.io.IOException;
+import java.util.regex.Pattern;
 
 /**
  * @author Gregory Boissinot
  */
 public class ArtifactDeployerManager {
+
+    /** Unix root, Windows drive letter or UNC share. */
+    private static final Pattern ABSOLUTE_PATH = Pattern.compile("^(/|\\\\\\\\|[A-Za-z]:[\\\\/]).*");
+
+    /**
+     * Rejects remote locations that would deploy to, or clean up, an unintended directory.
+     * A blank location resolves to the agent's working directory, so it is always refused.
+     * A relative location is refused when the remote directory is cleaned up before deployment.
+     *
+     * @param outputPath   the remote location, after build variables are expanded
+     * @param deleteRemote whether the remote directory is cleaned up before deployment
+     */
+    public void validateRemote(String outputPath, boolean deleteRemote) {
+        if (outputPath == null || outputPath.trim().isEmpty()) {
+            throw new ArtifactDeployerException("The Remote File Location is empty. Set it to the directory to deploy to.");
+        }
+        if (deleteRemote && !ABSOLUTE_PATH.matcher(outputPath.trim()).matches()) {
+            throw new ArtifactDeployerException(String.format("The Remote File Location '%s' is not an absolute path. "
+                    + "Use an absolute path when 'Clean-up remote directory before deployment' is enabled.", outputPath));
+        }
+    }
 
     public FilePath getBasedirFilePath(FilePath ws, String basedirField) {
         if (basedirField == null) {

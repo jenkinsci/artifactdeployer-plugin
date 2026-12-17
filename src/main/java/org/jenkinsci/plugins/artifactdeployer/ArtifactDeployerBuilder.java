@@ -89,16 +89,13 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
 
     private Map<Integer, List<ArtifactDeployerVO>> processDeployment(final AbstractBuild<?, ?> build, final BuildListener listener, FilePath workspace) throws IOException, InterruptedException {
 
-        if (entry.getRemote() == null) {
-            throw new ArtifactDeployerException("A remote directory must be set.");
-        }
-
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
         final String includes = build.getEnvironment(listener).expand(entry.getIncludes());
         final String excludes = build.getEnvironment(listener).expand(entry.getExcludes());
         final String basedir = build.getEnvironment(listener).expand(entry.getBasedir());
         final String outputPath = build.getEnvironment(listener).expand(entry.getRemote());
         final boolean flatten = entry.isFlatten();
+        new ArtifactDeployerManager().validateRemote(outputPath, entry.isDeleteRemote());
 
         //Creating the remote directory
         final FilePath outputFilePath = new FilePath(workspace.getChannel(), outputPath);
@@ -276,7 +273,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
                 project.checkPermission(Item.CONFIGURE);
             }
             if (value == null || value.trim().length() == 0) {
-                throw FormValidation.error("Remote directory is mandatory.");
+                return FormValidation.error("Remote directory is mandatory.");
             }
             return FormValidation.ok();
         }

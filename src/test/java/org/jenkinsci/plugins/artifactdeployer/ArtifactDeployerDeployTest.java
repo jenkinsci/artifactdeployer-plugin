@@ -10,6 +10,7 @@ import hudson.model.AbstractBuild;
 import hudson.model.BuildListener;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
+import hudson.model.Result;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -54,6 +55,26 @@ class ArtifactDeployerDeployTest {
 
         assertEquals(200, file.getWebResponse().getStatusCode());
         assertEquals("echo hi", file.getWebResponse().getContentAsString());
+    }
+
+    @Test
+    void blankRemoteWithCleanUpFailsTheBuild(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws IOException, InterruptedException {
+                build.getWorkspace().child("keep.txt").write("keep", "UTF-8");
+                return true;
+            }
+        });
+        ArtifactDeployerEntry entry = new ArtifactDeployerEntry("*.txt", null, null, "  ", false, true, false, false);
+        project.getPublishersList().add(new ArtifactDeployerPublisher(List.of(entry), false));
+
+        FreeStyleBuild build = j.buildAndAssertStatus(Result.FAILURE, project);
+
+        j.assertLogContains("The Remote File Location is empty", build);
+        j.assertLogNotContains("have been copied", build);
     }
 
     private FreeStyleBuild assertDeployed(JenkinsRule j, boolean onAgent) throws Exception {
