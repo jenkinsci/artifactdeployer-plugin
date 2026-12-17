@@ -14,6 +14,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.htmlunit.Page;
+import org.htmlunit.html.HtmlAnchor;
+import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -40,7 +43,20 @@ class ArtifactDeployerDeployTest {
         assertDeployed(j, true);
     }
 
-    private void assertDeployed(JenkinsRule j, boolean onAgent) throws Exception {
+    @Test
+    void downloadLinkServesTheDeployedFile(JenkinsRule j) throws Exception {
+        FreeStyleBuild build = assertDeployed(j, false);
+
+        JenkinsRule.WebClient wc = j.createWebClient();
+        HtmlPage page = wc.goTo(build.getUrl() + "deployedArtifacts/");
+        HtmlAnchor download = page.getAnchorByText("download");
+        Page file = download.click();
+
+        assertEquals(200, file.getWebResponse().getStatusCode());
+        assertEquals("echo hi", file.getWebResponse().getContentAsString());
+    }
+
+    private FreeStyleBuild assertDeployed(JenkinsRule j, boolean onAgent) throws Exception {
         FreeStyleProject project = j.createFreeStyleProject();
         if (onAgent) {
             project.setAssignedNode(j.createOnlineSlave());
@@ -70,5 +86,6 @@ class ArtifactDeployerDeployTest {
             assertTrue(Files.isExecutable(deployed), "The executable permission was not preserved");
         }
         j.assertLogContains("have been copied", build);
+        return build;
     }
 }
