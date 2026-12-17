@@ -1,0 +1,74 @@
+package org.jenkinsci.plugins.artifactdeployer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import hudson.FilePath;
+import hudson.Functions;
+import hudson.Launcher;
+import hudson.model.AbstractBuild;
+import hudson.model.BuildListener;
+import hudson.model.FreeStyleBuild;
+import hudson.model.FreeStyleProject;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.TestBuilder;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+/**
+ * Runs a real freestyle build with the ArtifactDeployer post-build action, once on the controller and once on a
+ * remote agent (a separate JVM), so the copy code runs with the plugin's own class loader and its bundled libraries.
+ */
+@WithJenkins
+class ArtifactDeployerDeployTest {
+
+    @TempDir
+    Path target;
+
+    @Test
+    void deploysOnController(JenkinsRule j) throws Exception {
+        assertDeployed(j, false);
+    }
+
+    @Test
+    void deploysOnRemoteAgent(JenkinsRule j) throws Exception {
+        assertDeployed(j, true);
+    }
+
+    private void assertDeployed(JenkinsRule j, boolean onAgent) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        if (onAgent) {
+            project.setAssignedNode(j.createOnlineSlave());
+        }
+        project.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws IOException, InterruptedException {
+                FilePath script = build.getWorkspace().child("sub/hello.sh");
+                script.write("echo hi", "UTF-8");
+                if (!Functions.isWindows()) {
+                    script.chmod(0755);
+                }
+                return true;
+            }
+        });
+        ArtifactDeployerEntry entry =
+                new ArtifactDeployerEntry("**/*.sh", null, null, target.toString(), false, false, false, false);
+        project.getPublishersList().add(new ArtifactDeployerPublisher(List.of(entry), false));
+
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+
+        Path deployed = target.resolve("sub").resolve("hello.sh");
+        assertTrue(Files.exists(deployed), "The file was not deployed");
+        assertEquals("echo hi", Files.readString(deployed));
+        if (!Functions.isWindows()) {
+            assertTrue(Files.isExecutable(deployed), "The executable permission was not preserved");
+        }
+        j.assertLogContains("have been copied", build);
+    }
+}
