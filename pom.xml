@@ -10,7 +10,8 @@
 
     <artifactId>artifactdeployer</artifactId>
     <packaging>hpi</packaging>
-    <name>Jenkins Artifact Deployer Plugin</name>
+    <name>Artifact Deployer</name>
+    <description>Deploy build artifacts from the workspace to a file location outside of JENKINS_HOME.</description>
     <version>${revision}${changelist}</version>
     <url>https://github.com/jenkinsci/artifactdeployer-plugin</url>
 
@@ -25,10 +26,10 @@
         <revision>1.4</revision>
         <changelist>-SNAPSHOT</changelist>
         <gitHubRepo>jenkinsci/artifactdeployer-plugin</gitHubRepo>
-        <hpi.bundledArtifacts>ant,ant-filesystem-tasks,ant-launcher,jna,jna-posix</hpi.bundledArtifacts>
+        <hpi.bundledArtifacts></hpi.bundledArtifacts>
         <hpi.strictBundledArtifacts>true</hpi.strictBundledArtifacts>
         <!-- https://www.jenkins.io/doc/developer/plugin-development/choosing-jenkins-baseline/ -->
-        <jenkins.baseline>2.479</jenkins.baseline>
+        <jenkins.baseline>2.568</jenkins.baseline>
         <jenkins.version>${jenkins.baseline}.3</jenkins.version>
         <!-- Requires triage -->
         <spotbugs.threshold>High</spotbugs.threshold>
@@ -47,7 +48,7 @@
             <dependency>
                 <groupId>io.jenkins.tools.bom</groupId>
                 <artifactId>bom-${jenkins.baseline}.x</artifactId>
-                <version>5054.v620b_5d2b_d5e6</version>
+                <version>7583.vcc321db_c34c1</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
@@ -59,21 +60,12 @@
             <groupId>org.jenkins-ci.plugins</groupId>
             <artifactId>matrix-project</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.atlassian</groupId>
-            <artifactId>ant-filesystem-tasks</artifactId>
-            <version>0.0.5</version>
-        </dependency>
     </dependencies>
 
     <repositories>
         <repository>
             <id>repo.jenkins-ci.org</id>
             <url>https://repo.jenkins-ci.org/public/</url>
-        </repository>
-        <repository>
-            <id>atlassian-public</id>
-            <url>https://maven.atlassian.com/repository/public</url>
         </repository>
     </repositories>
     <pluginRepositories>

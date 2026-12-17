@@ -22,27 +22,36 @@
  */
 package org.jenkinsci.plugins.artifactdeployer.service;
 
-import com.atlassian.ant.tasks.CopyWithPerms;
 import org.apache.tools.ant.BuildException;
+import org.apache.tools.ant.taskdefs.Copy;
 import org.apache.tools.ant.types.FileSet;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * @author Gregory Boissinot
  */
 public class LocalCopy {
 
+    private static final Logger LOGGER = Logger.getLogger(LocalCopy.class.getName());
+
     public List<File> copyAndGetNumbers(FileSet fileSet, boolean flatten, File target) throws ArtifactDeployerException {
 
-        class CopyImpl extends CopyWithPerms {
+        class CopyImpl extends Copy {
 
             private final List<File> deployedFiles = new ArrayList<File>();
-
-            //private int copySize;
 
             public CopyImpl() {
                 setProject(new org.apache.tools.ant.Project());
@@ -50,19 +59,18 @@ public class LocalCopy {
 
             @Override
             protected void doFileOperations() {
-                //copySize = super.fileCopyMap.size();
-                for (Object tabOb : super.fileCopyMap.values()) {
-                    String[] tab = (String[]) tabOb;
-                    for (String f : tab) {
+                for (String[] targets : fileCopyMap.values()) {
+                    for (String f : targets) {
                         deployedFiles.add(new File(f));
                     }
                 }
                 super.doFileOperations();
+                for (Map.Entry<String, String[]> copied : fileCopyMap.entrySet()) {
+                    for (String f : copied.getValue()) {
+                        copyPosixPermissions(new File(copied.getKey()).toPath(), new File(f).toPath());
+                    }
+                }
             }
-
-            //public int getNumCopied() {
-            //    return copySize;
-            //}
 
             public List<File> getDeployedFiles() {
                 return deployedFiles;
@@ -77,7 +85,6 @@ public class LocalCopy {
         copyTask.setIncludeEmptyDirs(true);
         copyTask.setFlatten(flatten);
         copyTask.setPreserveLastModified(true);
-        copyTask.setPreservePermissions(true);
 
         try {
             copyTask.execute();
@@ -85,6 +92,23 @@ public class LocalCopy {
             throw new ArtifactDeployerException("Error on copying file.", be);
         }
         return copyTask.getDeployedFiles();
+    }
+
+    /**
+     * Copies the POSIX permissions of {@code source} to {@code target}, so that executable files stay executable.
+     * Does nothing on file systems without POSIX permissions, such as on Windows.
+     */
+    static void copyPosixPermissions(Path source, Path target) {
+        if (Files.getFileAttributeView(source, PosixFileAttributeView.class) == null
+                || Files.getFileAttributeView(target, PosixFileAttributeView.class) == null) {
+            return;
+        }
+        try {
+            Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(source);
+            Files.setPosixFilePermissions(target, permissions);
+        } catch (IOException | UnsupportedOperationException e) {
+            LOGGER.log(Level.FINE, "Could not copy the permissions of " + source + " to " + target, e);
+        }
     }
 
 }

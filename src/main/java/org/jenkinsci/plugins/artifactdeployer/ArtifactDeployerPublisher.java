@@ -152,10 +152,6 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
         int numberOfCurrentDeployedArtifacts = currentNbDeployedArtifacts;
         for (final ArtifactDeployerEntry entry : entries) {
 
-            if (entry.getRemote() == null) {
-                throw new ArtifactDeployerException("All remote directories must be set.");
-            }
-
             final String includes;
             final String excludes;
             final String basedir;
@@ -172,6 +168,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             }
 
             final boolean flatten = entry.isFlatten();
+            new ArtifactDeployerManager().validateRemote(outputPath, entry.isDeleteRemote());
 
             //Creating the remote directory
             final FilePath outputFilePath = new FilePath(workspace.getChannel(), outputPath);
