@@ -38,8 +38,6 @@ import hudson.util.FormValidation;
 import java.io.IOException;
 import java.io.Serializable;
 import java.util.*;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
@@ -298,8 +296,6 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
     @SuppressWarnings("unused")
     public static final class DeleteRemoteArtifact extends RunListener<AbstractBuild> {
 
-        private final Logger logger = Logger.getLogger(DeleteRemoteArtifact.class.getName());
-
         @Override
         public void onDeleted(AbstractBuild build) {
             ArtifactDeployerBuildAction artifactDeployerBuildAction =
@@ -307,11 +303,6 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             if (artifactDeployerBuildAction == null) {
                 return;
             }
-            Map<Integer, List<ArtifactDeployerVO>> info = artifactDeployerBuildAction.getDeployedArtifactsInfo();
-            if (info == null) {
-                return;
-            }
-
             // The build knows what it deployed, wherever the entry was configured (for instance wrapped by Flexible
             // Publish). Builds saved by older versions did not record it, so they still use the job configuration.
             Collection<Integer> entriesToDelete = artifactDeployerBuildAction.getPublisherEntriesToDelete();
@@ -319,46 +310,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
                 entriesToDelete = entriesToDeleteFromTheJob(build);
             }
 
-            for (Integer entryId : entriesToDelete) {
-                List<ArtifactDeployerVO> listArtifacts = info.get(entryId);
-                if (listArtifacts != null) {
-                    for (ArtifactDeployerVO vo : listArtifacts) {
-                        FilePath workspace = build.getWorkspace();
-                        if (workspace != null) {
-                            FilePath remoteArtifactPath = new FilePath(workspace.getChannel(), vo.getRemotePath());
-                            try {
-                                if (remoteArtifactPath != null && remoteArtifactPath.exists()) {
-                                    remoteArtifactPath.deleteRecursive();
-                                }
-
-                                FilePath parent = remoteArtifactPath.getParent();
-                                boolean rest;
-                                do {
-                                    rest = parent.exists() && parent.list().size() == 0;
-                                    if (rest) {
-                                        parent.delete();
-                                    }
-                                    parent = parent.getParent();
-                                } while (rest);
-
-                            } catch (IOException ioe) {
-                                logger.log(Level.SEVERE, "Error when deleting artifacts.", ioe);
-                            } catch (InterruptedException ie) {
-                                logger.log(Level.SEVERE, "Error when deleting artifacts.", ie);
-                            }
-                        }
-                    }
-                }
-
-                // Last, because a directory is only deleted when it is empty.
-                List<String> createdDirectories =
-                        artifactDeployerBuildAction.getCreatedDirectories().get(entryId);
-                FilePath directoriesWorkspace = build.getWorkspace();
-                if (createdDirectories != null && directoriesWorkspace != null) {
-                    new ArtifactDeployerManager()
-                            .deleteEmptyDirectories(directoriesWorkspace.getChannel(), createdDirectories);
-                }
-            }
+            new ArtifactDeployerManager().deleteDeployedEntries(build, artifactDeployerBuildAction, entriesToDelete);
         }
 
         /** The entries that ask for deletion in the current configuration of the job: only the top-level ones. */
