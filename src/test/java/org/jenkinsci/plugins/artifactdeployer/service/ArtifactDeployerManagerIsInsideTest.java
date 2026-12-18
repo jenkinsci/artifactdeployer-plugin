@@ -27,6 +27,13 @@ class ArtifactDeployerManagerIsInsideTest {
     }
 
     @Test
+    void theRootOfTheFileSystemContainsWhatIsBelowIt() {
+        assertTrue(ArtifactDeployerManager.isInside("/", "/x"));
+        assertTrue(ArtifactDeployerManager.isInside("C:\\", "C:\\x"));
+        assertFalse(ArtifactDeployerManager.isInside("/", "/"));
+    }
+
+    @Test
     void aTrailingSeparatorOnTheRootIsIgnored() {
         assertTrue(ArtifactDeployerManager.isInside("/srv/deploy/", "/srv/deploy/a"));
         assertFalse(ArtifactDeployerManager.isInside("/srv/deploy/", "/srv/deploy"));

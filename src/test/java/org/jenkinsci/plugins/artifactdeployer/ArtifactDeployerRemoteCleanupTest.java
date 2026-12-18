@@ -64,6 +64,30 @@ class ArtifactDeployerRemoteCleanupTest {
     }
 
     @Test
+    void theFoldersCreatedForTheFilesAreRemovedWhenOnlyFilesAreSelected(JenkinsRule j) throws Exception {
+        Path remote = base.resolve("deploy");
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws IOException, InterruptedException {
+                build.getWorkspace().child("a/b/c/file.txt").write("content", "UTF-8");
+                return true;
+            }
+        });
+        // Only files match, so a, b and c are created by the copy for the file, not as folders of the selection.
+        ArtifactDeployerEntry entry =
+                new ArtifactDeployerEntry("**/*.txt", null, null, remote.toString(), false, false, true, false);
+        project.getPublishersList().add(new ArtifactDeployerPublisher(List.of(entry), false));
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+        assertTrue(Files.exists(remote.resolve("a/b/c/file.txt")), "the file was deployed");
+
+        build.delete();
+
+        assertFalse(Files.exists(remote.resolve("a")), "a, b and c were only there for the deployed file");
+    }
+
+    @Test
     void bothRemoveOnlyTheImmediateFolderWhenTheBuildDidNotRecordTheFolders(JenkinsRule j) throws Exception {
         for (boolean asBuildStep : new boolean[] {false, true}) {
             Path remote = base.resolve(asBuildStep ? "step" : "post");

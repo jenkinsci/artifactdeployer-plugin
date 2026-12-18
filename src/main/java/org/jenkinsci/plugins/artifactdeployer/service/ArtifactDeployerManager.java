@@ -166,6 +166,10 @@ public class ArtifactDeployerManager {
         if (path.length() <= normalizedRoot.length() || !path.startsWith(normalizedRoot)) {
             return false;
         }
+        if (normalizedRoot.endsWith("/") || normalizedRoot.endsWith("\\")) {
+            // The root of the file system keeps its separator, so what follows is already a name.
+            return true;
+        }
         char next = path.charAt(normalizedRoot.length());
         return next == '/' || next == '\\';
     }
