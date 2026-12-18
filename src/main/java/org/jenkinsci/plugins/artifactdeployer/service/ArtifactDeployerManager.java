@@ -23,6 +23,7 @@
 package org.jenkinsci.plugins.artifactdeployer.service;
 
 import hudson.FilePath;
+import hudson.model.AbstractBuild;
 import hudson.remoting.VirtualChannel;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -30,10 +31,13 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerBuildAction;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
+import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
 
 /**
  * @author Gregory Boissinot
@@ -64,6 +68,99 @@ public class ArtifactDeployerManager {
                             + "Use an absolute path when 'Clean-up remote directory before deployment' is enabled.",
                     outputPath));
         }
+    }
+
+    /**
+     * Deletes what a build deployed for the given entries: the files, the folders that became empty because of it,
+     * and the folders the deployment created. It is used when the build is deleted.
+     *
+     * <p>A folder is only removed when it is empty, and never one above the remote location of the deployment, which
+     * is not ours. When the build did not record its folders (builds saved by older versions), the remote location is
+     * unknown, so only the folder that held each file is considered.
+     *
+     * @param build        the build that is being deleted
+     * @param action       what the build recorded about its deployments
+     * @param entryIds     the entries whose deployment has to be deleted
+     */
+    public void deleteDeployedEntries(
+            AbstractBuild<?, ?> build, ArtifactDeployerBuildAction action, Collection<Integer> entryIds) {
+        FilePath workspace = build.getWorkspace();
+        if (workspace == null) {
+            return;
+        }
+        VirtualChannel channel = workspace.getChannel();
+        Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
+        for (Integer entryId : entryIds) {
+            List<String> createdDirectories = action.getCreatedDirectories().get(entryId);
+            String remoteRoot = shortest(createdDirectories);
+
+            List<ArtifactDeployerVO> files = info == null ? null : info.get(entryId);
+            if (files != null) {
+                for (ArtifactDeployerVO file : files) {
+                    deleteFileAndEmptyParents(channel, file.getRemotePath(), remoteRoot);
+                }
+            }
+
+            // Last, because a directory is only deleted when it is empty.
+            if (createdDirectories != null) {
+                deleteEmptyDirectories(channel, createdDirectories);
+            }
+        }
+    }
+
+    private void deleteFileAndEmptyParents(VirtualChannel channel, String remotePath, String remoteRoot) {
+        FilePath file = new FilePath(channel, remotePath);
+        try {
+            if (file.exists()) {
+                file.deleteRecursive();
+            }
+            FilePath parent = file.getParent();
+            if (remoteRoot == null) {
+                // The remote location is unknown, so the immediate folder is the only one known to be ours.
+                if (parent != null && parent.exists() && parent.list().isEmpty()) {
+                    parent.delete();
+                }
+                return;
+            }
+            while (parent != null
+                    && isInside(remoteRoot, parent.getRemote())
+                    && parent.list().isEmpty()) {
+                parent.delete();
+                parent = parent.getParent();
+            }
+        } catch (IOException ioe) {
+            LOGGER.log(Level.SEVERE, "Error when deleting artifacts.", ioe);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            LOGGER.log(Level.SEVERE, "Error when deleting artifacts.", ie);
+        }
+    }
+
+    /** The remote location is the folder that holds all the others the deployment created, so the shortest path. */
+    private static String shortest(Collection<String> directories) {
+        if (directories == null) {
+            return null;
+        }
+        String shortest = null;
+        for (String directory : directories) {
+            if (shortest == null || directory.length() < shortest.length()) {
+                shortest = directory;
+            }
+        }
+        return shortest;
+    }
+
+    /** @return whether {@code path} is below {@code root}, not {@code root} itself, for / and \ separators */
+    static boolean isInside(String root, String path) {
+        String normalizedRoot = root;
+        while (normalizedRoot.length() > 1 && (normalizedRoot.endsWith("/") || normalizedRoot.endsWith("\\"))) {
+            normalizedRoot = normalizedRoot.substring(0, normalizedRoot.length() - 1);
+        }
+        if (path.length() <= normalizedRoot.length() || !path.startsWith(normalizedRoot)) {
+            return false;
+        }
+        char next = path.charAt(normalizedRoot.length());
+        return next == '/' || next == '\\';
     }
 
     /**

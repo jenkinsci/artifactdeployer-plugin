@@ -34,8 +34,6 @@ import hudson.util.FormValidation;
 import java.io.IOException;
 import java.io.Serializable;
 import java.util.*;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
@@ -192,8 +190,6 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
     @SuppressWarnings("unused")
     public static final class DeleteRemoteArtifactFromBuilder extends RunListener<AbstractBuild> {
 
-        private final Logger logger = Logger.getLogger(DeleteRemoteArtifactFromBuilder.class.getName());
-
         @Override
         public void onDeleted(AbstractBuild build) {
             ArtifactDeployerBuildAction artifactDeployerBuildAction =
@@ -201,11 +197,6 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
             if (artifactDeployerBuildAction == null) {
                 return;
             }
-            Map<Integer, List<ArtifactDeployerVO>> info = artifactDeployerBuildAction.getDeployedArtifactsInfo();
-            if (info == null) {
-                return;
-            }
-
             // The build knows what it deployed, wherever the step was configured (for instance wrapped by Conditional
             // BuildStep). Builds saved by older versions did not record it, so they still use the job configuration.
             Collection<Integer> entriesToDelete = artifactDeployerBuildAction.getBuilderEntriesToDelete();
@@ -213,41 +204,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
                 entriesToDelete = entriesToDeleteFromTheJob(build);
             }
 
-            for (Integer entryId : entriesToDelete) {
-                List<ArtifactDeployerVO> listArtifacts = info.get(entryId);
-                if (listArtifacts != null) {
-                    FilePath workspace = build.getWorkspace();
-                    if (workspace != null) {
-                        for (ArtifactDeployerVO vo : listArtifacts) {
-                            FilePath remoteArtifactPath = new FilePath(workspace.getChannel(), vo.getRemotePath());
-                            try {
-                                if (remoteArtifactPath.exists()) {
-                                    remoteArtifactPath.deleteRecursive();
-                                }
-
-                                if (remoteArtifactPath.getParent().exists()
-                                        && remoteArtifactPath.getParent().list().size() == 0) {
-                                    remoteArtifactPath.getParent().delete();
-                                }
-
-                            } catch (IOException ioe) {
-                                logger.log(Level.SEVERE, "Error when deleting artifacts.", ioe);
-                            } catch (InterruptedException ie) {
-                                logger.log(Level.SEVERE, "Error when deleting artifacts.", ie);
-                            }
-                        }
-                    }
-                }
-
-                // Last, because a directory is only deleted when it is empty.
-                List<String> createdDirectories =
-                        artifactDeployerBuildAction.getCreatedDirectories().get(entryId);
-                FilePath directoriesWorkspace = build.getWorkspace();
-                if (createdDirectories != null && directoriesWorkspace != null) {
-                    new ArtifactDeployerManager()
-                            .deleteEmptyDirectories(directoriesWorkspace.getChannel(), createdDirectories);
-                }
-            }
+            new ArtifactDeployerManager().deleteDeployedEntries(build, artifactDeployerBuildAction, entriesToDelete);
         }
 
         /** The steps that ask for deletion in the current configuration of the job: only the top-level ones. */
