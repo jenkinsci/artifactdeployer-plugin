@@ -23,7 +23,15 @@
 package org.jenkinsci.plugins.artifactdeployer.service;
 
 import hudson.FilePath;
+import hudson.remoting.VirtualChannel;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.regex.Pattern;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
 
@@ -31,6 +39,8 @@ import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
  * @author Gregory Boissinot
  */
 public class ArtifactDeployerManager {
+
+    private static final Logger LOGGER = Logger.getLogger(ArtifactDeployerManager.class.getName());
 
     /** Unix root, Windows drive letter or UNC share. */
     private static final Pattern ABSOLUTE_PATH = Pattern.compile("^(/|\\\\\\\\|[A-Za-z]:[\\\\/]).*");
@@ -53,6 +63,32 @@ public class ArtifactDeployerManager {
                     "The Remote File Location '%s' is not an absolute path. "
                             + "Use an absolute path when 'Clean-up remote directory before deployment' is enabled.",
                     outputPath));
+        }
+    }
+
+    /**
+     * Deletes the given directories, but only the ones that are empty. The deepest ones go first, so a directory can
+     * be deleted after its own empty sub-directories. A directory that still has content, for instance because the
+     * remote location is shared with something else, is left alone.
+     *
+     * @param channel     where the directories are, the controller or an agent
+     * @param directories absolute paths of the directories created by a deployment
+     */
+    public void deleteEmptyDirectories(VirtualChannel channel, Collection<String> directories) {
+        List<String> deepestFirst = new ArrayList<String>(new LinkedHashSet<String>(directories));
+        deepestFirst.sort(Comparator.comparingInt(String::length).reversed());
+        for (String directory : deepestFirst) {
+            try {
+                FilePath path = new FilePath(channel, directory);
+                if (path.isDirectory() && path.list().isEmpty()) {
+                    path.delete();
+                }
+            } catch (IOException ioe) {
+                LOGGER.log(Level.WARNING, "Can't delete the directory " + directory, ioe);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return;
+            }
         }
     }
 

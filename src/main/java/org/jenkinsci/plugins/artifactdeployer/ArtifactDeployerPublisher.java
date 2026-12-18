@@ -25,6 +25,7 @@ package org.jenkinsci.plugins.artifactdeployer;
 import hudson.Extension;
 import hudson.FilePath;
 import hudson.Launcher;
+import hudson.RelativePath;
 import hudson.matrix.*;
 import hudson.model.*;
 import hudson.model.listeners.RunListener;
@@ -42,10 +43,10 @@ import java.util.logging.Logger;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
+import org.jenkinsci.plugins.artifactdeployer.service.DeploymentResult;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.QueryParameter;
-import hudson.RelativePath;
 import org.kohsuke.stapler.verb.POST;
 
 /**
@@ -124,11 +125,12 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             ArtifactDeployerBuildAction artifactDeployerBuildActionAction =
                     deployedArtifactsService.getOrCreateAction(build);
             Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts;
+            Map<Integer, List<String>> createdDirectories = new HashMap<Integer, List<String>>();
             try {
                 int currentTotalDeployedCounter = artifactDeployerBuildActionAction
                         .getDeployedArtifactsInfo()
                         .size();
-                deployedArtifacts = processDeployment(build, listener, currentTotalDeployedCounter);
+                deployedArtifacts = processDeployment(build, listener, currentTotalDeployedCounter, createdDirectories);
             } catch (ArtifactDeployerException ae) {
                 listener.getLogger().println("[ArtifactDeployer] - [ERROR] - Failed to deploy. " + ae.getMessage());
                 if (ae.getCause() != null) {
@@ -141,13 +143,17 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             }
 
             artifactDeployerBuildActionAction.setArtifactsInfo(build, deployedArtifacts);
+            artifactDeployerBuildActionAction.setCreatedDirectories(createdDirectories);
             listener.getLogger().println("[ArtifactDeployer] - Stopping deployment from the post-action...");
         }
         return true;
     }
 
     private Map<Integer, List<ArtifactDeployerVO>> processDeployment(
-            AbstractBuild<?, ?> build, final BuildListener listener, int currentNbDeployedArtifacts)
+            AbstractBuild<?, ?> build,
+            final BuildListener listener,
+            int currentNbDeployedArtifacts,
+            Map<Integer, List<String>> createdDirectories)
             throws ArtifactDeployerException {
 
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
@@ -201,15 +207,16 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
                     listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
             ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
             FilePath basedirFilPath = deployerManager.getBasedirFilePath(workspace, basedir);
-            List<ArtifactDeployerVO> results;
+            DeploymentResult deployment;
             try {
-                results = basedirFilPath.act(deployerCopy);
+                deployment = basedirFilPath.act(deployerCopy);
             } catch (IOException ioe) {
                 throw new ArtifactDeployerException(ioe);
             } catch (InterruptedException ie) {
                 throw new ArtifactDeployerException(ie);
             }
 
+            List<ArtifactDeployerVO> results = deployment.getFiles();
             if (isFailNoFilesDeploy(results, entry)) {
                 throw new ArtifactDeployerException(
                         "Can't find any artifacts to deploy with the following configuration :"
@@ -218,6 +225,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
 
             numberOfCurrentDeployedArtifacts += results.size();
             deployedArtifacts.put(entry.getUniqueId(), results);
+            createdDirectories.put(entry.getUniqueId(), deployment.getDirectories());
         }
         return deployedArtifacts;
     }
@@ -327,6 +335,17 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
                                             }
                                         }
                                     }
+                                }
+
+                                // Last, because a directory is only deleted when it is empty.
+                                List<String> createdDirectories = artifactDeployerBuildAction
+                                        .getCreatedDirectories()
+                                        .get(entry.getUniqueId());
+                                FilePath directoriesWorkspace = build.getWorkspace();
+                                if (createdDirectories != null && directoriesWorkspace != null) {
+                                    new ArtifactDeployerManager()
+                                            .deleteEmptyDirectories(
+                                                    directoriesWorkspace.getChannel(), createdDirectories);
                                 }
                             }
                         }
