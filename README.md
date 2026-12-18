@@ -1,14 +1,29 @@
-[![Jenkins Plugin](https://img.shields.io/jenkins/plugin/v/artifactdeployer.svg)](https://plugins.jenkins.io/artifactdeployer)
+## Artifact Deployer plugin
+
 [![GitHub release](https://img.shields.io/github/release/jenkinsci/artifactdeployer-plugin.svg?label=release)](https://github.com/jenkinsci/artifactdeployer-plugin/releases/latest)
 [![Jenkins Plugin Installs](https://img.shields.io/jenkins/plugin/i/artifactdeployer.svg?color=blue)](https://plugins.jenkins.io/artifactdeployer)
 [![Build Status](https://ci.jenkins.io/buildStatus/icon?job=Plugins%2Fartifactdeployer-plugin%2Fmaster)](https://ci.jenkins.io/job/Plugins/job/artifactdeployer-plugin/job/master/)
 [![GitHub license](https://img.shields.io/github/license/jenkinsci/artifactdeployer-plugin.svg)](https://github.com/jenkinsci/artifactdeployer-plugin/blob/master/LICENSE.txt)
-[![Maintenance](https://img.shields.io/maintenance/yes/2026.svg)](https://github.com/jenkinsci/artifactdeployer-plugin)
 
-# Artifact Deployer Plugin
+<a href="https://jenkins.io">
+    <img width="400" src="https://www.jenkins.io/images/jenkins-logo-title-dark.svg" alt="Jenkins logo"> 
+</a>
 
 Deploy build artifacts from the workspace to a file location outside of `JENKINS_HOME`,
 such as a shared network drive or NFS mount.
+
+## Table of Contents
+
+- [Why use it](#why-use-it)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Usage](#usage)
+- [Limitations](#limitations)
+- [Related plugins](#related-plugins)
+- [Reporting issues](#reporting-issues)
+- [Contributing](#contributing)
+- [Changelog](#changelog)
+- [License](#license)
 
 ## Why use it
 
@@ -108,10 +123,10 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to build and t
 This plugin has one active maintainer and is not up for adoption.
 Co-maintainers are welcome: open a pull request or start a discussion if you want to help with fixes, tests or documentation.
 
-## Changelog
+### Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).
 
-## License
+### License
 
 [MIT](LICENSE.txt)
