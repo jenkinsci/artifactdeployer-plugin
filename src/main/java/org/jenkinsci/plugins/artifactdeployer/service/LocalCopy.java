@@ -47,7 +47,9 @@ public class LocalCopy {
     private static final Logger LOGGER = Logger.getLogger(LocalCopy.class.getName());
 
     /** The files and the directories that one copy put in the target. */
-    public static final class Result {
+    public static final class Result implements java.io.Serializable {
+
+        private static final long serialVersionUID = 1L;
 
         private final List<File> files;
 
@@ -64,6 +66,23 @@ public class LocalCopy {
 
         public List<File> getDirectories() {
             return directories;
+        }
+    }
+
+    /** The copy failed. The result is what it planned to put in the target, part of it may not have been copied. */
+    public static final class CopyFailedException extends ArtifactDeployerException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final Result partialResult;
+
+        CopyFailedException(String message, Throwable cause, Result partialResult) {
+            super(message, cause);
+            this.partialResult = partialResult;
+        }
+
+        public Result getPartialResult() {
+            return partialResult;
         }
     }
 
@@ -126,7 +145,10 @@ public class LocalCopy {
         try {
             copyTask.execute();
         } catch (BuildException be) {
-            throw new ArtifactDeployerException("Error on copying file.", be);
+            throw new CopyFailedException(
+                    "Error on copying file.",
+                    be,
+                    new Result(copyTask.getDeployedFiles(), copyTask.getDeployedDirectories()));
         }
         return new Result(copyTask.getDeployedFiles(), copyTask.getDeployedDirectories());
     }
