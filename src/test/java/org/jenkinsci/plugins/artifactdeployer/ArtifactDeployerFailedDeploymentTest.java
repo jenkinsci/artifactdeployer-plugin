@@ -53,6 +53,35 @@ class ArtifactDeployerFailedDeploymentTest {
     }
 
     @Test
+    void aFileThatWasThereBeforeTheFailedDeploymentIsNotRemovedWithTheBuild(JenkinsRule j) throws Exception {
+        assumeAFileCanBeMadeUnreadable();
+        Path remote = base.resolve("deploy");
+        // Left by an earlier deployment, older than the file of this build, so the copy would overwrite it.
+        Path shared = Files.createDirectories(remote).resolve("z-shared.txt");
+        Files.writeString(shared, "earlier build");
+        Files.setLastModifiedTime(shared, java.nio.file.attribute.FileTime.fromMillis(1_000_000L));
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws IOException, InterruptedException {
+                build.getWorkspace().child("z-shared.txt").write("this build", "UTF-8");
+                build.getWorkspace().child("a-unreadable.txt").write("content", "UTF-8");
+                new File(build.getWorkspace().child("a-unreadable.txt").getRemote()).setReadable(false, false);
+                return true;
+            }
+        });
+        ArtifactDeployerEntry entry =
+                new ArtifactDeployerEntry("*.txt", null, null, remote.toString(), false, false, true, false);
+        project.getPublishersList().add(new ArtifactDeployerPublisher(List.of(entry), false));
+        FreeStyleBuild build = j.buildAndAssertStatus(Result.FAILURE, project);
+
+        build.delete();
+
+        assertTrue(Files.exists(shared), "the file of an earlier deployment is not ours to delete");
+    }
+
+    @Test
     void theFilesCopiedBeforeAFileCouldNotBeReadAreRemovedForThePostBuildAction(JenkinsRule j) throws Exception {
         assertPartialCopyIsRemoved(j, false, false);
     }
@@ -68,6 +97,7 @@ class ArtifactDeployerFailedDeploymentTest {
     }
 
     private void assertPartialCopyIsRemoved(JenkinsRule j, boolean asBuildStep, boolean onAgent) throws Exception {
+        assumeAFileCanBeMadeUnreadable();
         Path remote = base.resolve("deploy");
         FreeStyleProject project = projectWithFiles(j, 20, true);
         if (onAgent) {
@@ -102,16 +132,24 @@ class ArtifactDeployerFailedDeploymentTest {
                             .write("content", "UTF-8");
                 }
                 if (oneUnreadable) {
-                    File unreadable = new File(
-                            build.getWorkspace().child("copy/zz-unreadable.txt").getRemote());
                     build.getWorkspace().child("copy/zz-unreadable.txt").write("content", "UTF-8");
-                    unreadable.setReadable(false, false);
-                    assumeFalse(unreadable.canRead(), "this system, or this user, can read any file");
+                    new File(build.getWorkspace()
+                                    .child("copy/zz-unreadable.txt")
+                                    .getRemote())
+                            .setReadable(false, false);
                 }
                 return true;
             }
         });
         return project;
+    }
+
+    private void assumeAFileCanBeMadeUnreadable() throws IOException {
+        File probe = Files.createFile(base.resolve("probe.txt")).toFile();
+        probe.setReadable(false, false);
+        boolean readable = probe.canRead();
+        probe.setReadable(true, false);
+        assumeFalse(readable, "this system, or this user, can read any file");
     }
 
     private static long countFiles(Path directory) throws IOException {
