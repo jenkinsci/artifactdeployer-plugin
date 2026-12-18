@@ -24,9 +24,12 @@ package org.jenkinsci.plugins.artifactdeployer;
 
 import hudson.model.AbstractBuild;
 import hudson.model.Action;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.kohsuke.stapler.StaplerProxy;
 
 /**
@@ -43,6 +46,40 @@ public class ArtifactDeployerBuildAction implements Action, StaplerProxy {
 
     /** The directories each deployment created, by entry. Missing in builds saved by older versions. */
     private Map<Integer, List<String>> createdDirectories = new HashMap<Integer, List<String>>();
+
+    /**
+     * The entries (by id) of the post-build action that asked to delete their files with the build. Recorded when the
+     * deployment runs, so that the deletion does not depend on where the entry is configured, or on the current
+     * configuration of the job. {@code null} in builds saved by older versions.
+     */
+    private Set<Integer> publisherEntriesToDelete;
+
+    /** Same as {@link #publisherEntriesToDelete}, for the entries of the build step. */
+    private Set<Integer> builderEntriesToDelete;
+
+    public void recordPublisherEntriesToDelete(Collection<Integer> entryIds) {
+        if (publisherEntriesToDelete == null) {
+            publisherEntriesToDelete = new HashSet<Integer>();
+        }
+        publisherEntriesToDelete.addAll(entryIds);
+    }
+
+    public void recordBuilderEntriesToDelete(Collection<Integer> entryIds) {
+        if (builderEntriesToDelete == null) {
+            builderEntriesToDelete = new HashSet<Integer>();
+        }
+        builderEntriesToDelete.addAll(entryIds);
+    }
+
+    /** @return the recorded entries, or {@code null} when this build did not record them (an older build) */
+    public Set<Integer> getPublisherEntriesToDelete() {
+        return publisherEntriesToDelete;
+    }
+
+    /** @return the recorded entries, or {@code null} when this build did not record them (an older build) */
+    public Set<Integer> getBuilderEntriesToDelete() {
+        return builderEntriesToDelete;
+    }
 
     public void setCreatedDirectories(Map<Integer, List<String>> createdDirectories) {
         getCreatedDirectories().putAll(createdDirectories);
