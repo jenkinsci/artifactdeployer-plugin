@@ -30,7 +30,6 @@ import hudson.model.*;
 import hudson.model.listeners.RunListener;
 import hudson.tasks.BuildStepDescriptor;
 import hudson.tasks.Builder;
-import hudson.util.DescribableList;
 import hudson.util.FormValidation;
 import java.io.IOException;
 import java.io.Serializable;
@@ -95,6 +94,8 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
 
         artifactDeployerBuildActionAction.setArtifactsInfo(build, deployedArtifacts);
         artifactDeployerBuildActionAction.setCreatedDirectories(createdDirectories);
+        artifactDeployerBuildActionAction.recordBuilderEntriesToDelete(
+                entry.isDeleteRemoteArtifacts() ? List.of(entry.getUniqueId()) : List.of());
         listener.getLogger().println("[ArtifactDeployer] - Stopping deployment from the build step ...");
 
         return true;
@@ -195,80 +196,76 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
 
         @Override
         public void onDeleted(AbstractBuild build) {
-
-            FreeStyleProject freeStyleProject;
-            if (!(build.getProject() instanceof FreeStyleProject)) {
+            ArtifactDeployerBuildAction artifactDeployerBuildAction =
+                    build.getAction(ArtifactDeployerBuildAction.class);
+            if (artifactDeployerBuildAction == null) {
                 return;
             }
-            freeStyleProject = (FreeStyleProject) build.getProject();
-            DescribableList<Builder, Descriptor<Builder>> projectBuilders = freeStyleProject.getBuildersList();
-            Iterator<Builder> it = projectBuilders.iterator();
-
-            // Compute ArtifactDeployerBuilder elements
-            List<ArtifactDeployerBuilder> artifactDeployerBuilders = new ArrayList<ArtifactDeployerBuilder>();
-            while (it.hasNext()) {
-                Builder builder = it.next();
-                if (DescriptorImpl.DISPLAY_NAME.equals(builder.getDescriptor().getDisplayName())) {
-                    ArtifactDeployerBuilder instance = (ArtifactDeployerBuilder) builder;
-                    artifactDeployerBuilders.add(instance);
-                }
+            Map<Integer, List<ArtifactDeployerVO>> info = artifactDeployerBuildAction.getDeployedArtifactsInfo();
+            if (info == null) {
+                return;
             }
 
-            // Process all ArtifactDeployerBuilder instance
-            for (ArtifactDeployerBuilder artifactDeployerBuilder : artifactDeployerBuilders) {
-                ArtifactDeployerBuildAction artifactDeployerBuildAction =
-                        build.getAction(ArtifactDeployerBuildAction.class);
-                if (artifactDeployerBuildAction != null) {
-                    Map<Integer, List<ArtifactDeployerVO>> info =
-                            artifactDeployerBuildAction.getDeployedArtifactsInfo();
-                    if (info != null) {
-                        ArtifactDeployerEntry entry = artifactDeployerBuilder.getEntry();
+            // The build knows what it deployed, wherever the step was configured (for instance wrapped by Conditional
+            // BuildStep). Builds saved by older versions did not record it, so they still use the job configuration.
+            Collection<Integer> entriesToDelete = artifactDeployerBuildAction.getBuilderEntriesToDelete();
+            if (entriesToDelete == null) {
+                entriesToDelete = entriesToDeleteFromTheJob(build);
+            }
 
-                        // Delete output directly
-                        if (entry.isDeleteRemoteArtifacts()) {
-                            List<ArtifactDeployerVO> listArtifacts = info.get(entry.getUniqueId());
-                            if (listArtifacts != null) {
-                                FilePath workspace = build.getWorkspace();
-                                if (workspace != null) {
-                                    for (ArtifactDeployerVO vo : listArtifacts) {
-                                        FilePath remoteArtifactPath =
-                                                new FilePath(workspace.getChannel(), vo.getRemotePath());
-                                        try {
-                                            if (remoteArtifactPath.exists()) {
-                                                remoteArtifactPath.deleteRecursive();
-                                            }
-
-                                            if (remoteArtifactPath.getParent().exists()
-                                                    && remoteArtifactPath
-                                                                    .getParent()
-                                                                    .list()
-                                                                    .size()
-                                                            == 0) {
-                                                remoteArtifactPath.getParent().delete();
-                                            }
-
-                                        } catch (IOException ioe) {
-                                            logger.log(Level.SEVERE, "Error when deleting artifacts.", ioe);
-                                        } catch (InterruptedException ie) {
-                                            logger.log(Level.SEVERE, "Error when deleting artifacts.", ie);
-                                        }
-                                    }
+            for (Integer entryId : entriesToDelete) {
+                List<ArtifactDeployerVO> listArtifacts = info.get(entryId);
+                if (listArtifacts != null) {
+                    FilePath workspace = build.getWorkspace();
+                    if (workspace != null) {
+                        for (ArtifactDeployerVO vo : listArtifacts) {
+                            FilePath remoteArtifactPath = new FilePath(workspace.getChannel(), vo.getRemotePath());
+                            try {
+                                if (remoteArtifactPath.exists()) {
+                                    remoteArtifactPath.deleteRecursive();
                                 }
-                            }
 
-                            // Last, because a directory is only deleted when it is empty.
-                            List<String> createdDirectories = artifactDeployerBuildAction
-                                    .getCreatedDirectories()
-                                    .get(entry.getUniqueId());
-                            FilePath directoriesWorkspace = build.getWorkspace();
-                            if (createdDirectories != null && directoriesWorkspace != null) {
-                                new ArtifactDeployerManager()
-                                        .deleteEmptyDirectories(directoriesWorkspace.getChannel(), createdDirectories);
+                                if (remoteArtifactPath.getParent().exists()
+                                        && remoteArtifactPath.getParent().list().size() == 0) {
+                                    remoteArtifactPath.getParent().delete();
+                                }
+
+                            } catch (IOException ioe) {
+                                logger.log(Level.SEVERE, "Error when deleting artifacts.", ioe);
+                            } catch (InterruptedException ie) {
+                                logger.log(Level.SEVERE, "Error when deleting artifacts.", ie);
                             }
                         }
                     }
                 }
+
+                // Last, because a directory is only deleted when it is empty.
+                List<String> createdDirectories =
+                        artifactDeployerBuildAction.getCreatedDirectories().get(entryId);
+                FilePath directoriesWorkspace = build.getWorkspace();
+                if (createdDirectories != null && directoriesWorkspace != null) {
+                    new ArtifactDeployerManager()
+                            .deleteEmptyDirectories(directoriesWorkspace.getChannel(), createdDirectories);
+                }
             }
+        }
+
+        /** The steps that ask for deletion in the current configuration of the job: only the top-level ones. */
+        private static List<Integer> entriesToDeleteFromTheJob(AbstractBuild build) {
+            List<Integer> entryIds = new ArrayList<Integer>();
+            if (!(build.getProject() instanceof FreeStyleProject)) {
+                return entryIds;
+            }
+            FreeStyleProject freeStyleProject = (FreeStyleProject) build.getProject();
+            for (Builder builder : freeStyleProject.getBuildersList()) {
+                if (DescriptorImpl.DISPLAY_NAME.equals(builder.getDescriptor().getDisplayName())) {
+                    ArtifactDeployerEntry entry = ((ArtifactDeployerBuilder) builder).getEntry();
+                    if (entry.isDeleteRemoteArtifacts()) {
+                        entryIds.add(entry.getUniqueId());
+                    }
+                }
+            }
+            return entryIds;
         }
     }
 
