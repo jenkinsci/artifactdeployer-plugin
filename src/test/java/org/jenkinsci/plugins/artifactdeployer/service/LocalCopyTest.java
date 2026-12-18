@@ -1,19 +1,18 @@
 package org.jenkinsci.plugins.artifactdeployer.service;
 
-import hudson.Util;
-import org.apache.tools.ant.types.FileSet;
-import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import hudson.Util;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.apache.tools.ant.types.FileSet;
+import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class LocalCopyTest {
 
@@ -48,8 +47,7 @@ class LocalCopyTest {
 
         ArtifactDeployerException exception = assertThrows(
                 ArtifactDeployerException.class,
-                () -> localCopy.copyAndGetNumbers(fileSet, false, targetFile.toFile())
-        );
+                () -> localCopy.copyAndGetNumbers(fileSet, false, targetFile.toFile()));
 
         assertEquals("Error on copying file.", exception.getMessage());
     }

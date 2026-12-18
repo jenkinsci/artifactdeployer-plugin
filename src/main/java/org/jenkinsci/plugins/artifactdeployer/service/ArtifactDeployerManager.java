@@ -23,10 +23,9 @@
 package org.jenkinsci.plugins.artifactdeployer.service;
 
 import hudson.FilePath;
-import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
-
 import java.io.IOException;
 import java.util.regex.Pattern;
+import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
 
 /**
  * @author Gregory Boissinot
@@ -46,11 +45,14 @@ public class ArtifactDeployerManager {
      */
     public void validateRemote(String outputPath, boolean deleteRemote) {
         if (outputPath == null || outputPath.trim().isEmpty()) {
-            throw new ArtifactDeployerException("The Remote File Location is empty. Set it to the directory to deploy to.");
+            throw new ArtifactDeployerException(
+                    "The Remote File Location is empty. Set it to the directory to deploy to.");
         }
         if (deleteRemote && !ABSOLUTE_PATH.matcher(outputPath.trim()).matches()) {
-            throw new ArtifactDeployerException(String.format("The Remote File Location '%s' is not an absolute path. "
-                    + "Use an absolute path when 'Clean-up remote directory before deployment' is enabled.", outputPath));
+            throw new ArtifactDeployerException(String.format(
+                    "The Remote File Location '%s' is not an absolute path. "
+                            + "Use an absolute path when 'Clean-up remote directory before deployment' is enabled.",
+                    outputPath));
         }
     }
 
@@ -61,7 +63,8 @@ public class ArtifactDeployerManager {
         FilePath basedirFilePath = ws.child(basedirField);
         try {
             if (!basedirFilePath.exists()) {
-                throw new ArtifactDeployerException(String.format("The basedir path '%s' from the workspace doesn't exist.", basedirField));
+                throw new ArtifactDeployerException(
+                        String.format("The basedir path '%s' from the workspace doesn't exist.", basedirField));
             }
         } catch (IOException ioe) {
             throw new ArtifactDeployerException(ioe);
@@ -70,5 +73,4 @@ public class ArtifactDeployerManager {
         }
         return basedirFilePath;
     }
-
 }

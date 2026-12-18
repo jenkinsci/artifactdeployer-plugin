@@ -26,15 +26,14 @@ import hudson.FilePath;
 import hudson.Util;
 import hudson.model.BuildListener;
 import hudson.remoting.VirtualChannel;
-import jenkins.security.Roles;
-import org.apache.tools.ant.types.FileSet;
-import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
-import org.jenkinsci.remoting.RoleChecker;
-
 import java.io.File;
 import java.io.IOException;
 import java.util.LinkedList;
 import java.util.List;
+import jenkins.security.Roles;
+import org.apache.tools.ant.types.FileSet;
+import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
+import org.jenkinsci.remoting.RoleChecker;
 
 /**
  * @author Gregory Boissinot
@@ -53,7 +52,13 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<List<Artifact
 
     private int numberOfCurrentDeployedArtifacts;
 
-    public ArtifactDeployerCopy(BuildListener listener, String includes, String excludes, boolean flatten, FilePath outputFilePath, int numberOfCurrentDeployedArtifacts) {
+    public ArtifactDeployerCopy(
+            BuildListener listener,
+            String includes,
+            String excludes,
+            boolean flatten,
+            FilePath outputFilePath,
+            int numberOfCurrentDeployedArtifacts) {
         this.listener = listener;
         this.includes = includes;
         this.excludes = excludes;
@@ -62,7 +67,8 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<List<Artifact
         this.numberOfCurrentDeployedArtifacts = numberOfCurrentDeployedArtifacts;
     }
 
-    public List<ArtifactDeployerVO> invoke(File localBasedir, VirtualChannel channel) throws IOException, InterruptedException {
+    public List<ArtifactDeployerVO> invoke(File localBasedir, VirtualChannel channel)
+            throws IOException, InterruptedException {
 
         String remote = outputFilePath.getRemote();
         FileSet fileSet = Util.createFileSet(localBasedir, includes, excludes);
@@ -71,9 +77,15 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<List<Artifact
         LocalCopy localCopy = new LocalCopy();
         List<File> outputFilesList = localCopy.copyAndGetNumbers(fileSet, flatten, new File(remote));
         if (inputFiles != outputFilesList.size()) {
-            listener.getLogger().println(String.format("[ArtifactDeployer] - All the files have not been deployed. There were %d input files but only %d were copied. Maybe you need to use the 'Delete content of remote directory' feature for deleting the remote directory before deploying.", inputFiles, outputFilesList.size()));
+            listener.getLogger()
+                    .println(String.format(
+                            "[ArtifactDeployer] - All the files have not been deployed. There were %d input files but only %d were copied. Maybe you need to use the 'Delete content of remote directory' feature for deleting the remote directory before deploying.",
+                            inputFiles, outputFilesList.size()));
         } else {
-            listener.getLogger().println(String.format("[ArtifactDeployer] - %d file(s) have been copied from the '%s' to '%s'.", outputFilesList.size(), localBasedir.getPath(), outputFilePath));
+            listener.getLogger()
+                    .println(String.format(
+                            "[ArtifactDeployer] - %d file(s) have been copied from the '%s' to '%s'.",
+                            outputFilesList.size(), localBasedir.getPath(), outputFilePath));
         }
 
         List<ArtifactDeployerVO> deployedArtifactsResultList = new LinkedList<ArtifactDeployerVO>();
@@ -87,9 +99,9 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<List<Artifact
         }
         return deployedArtifactsResultList;
     }
-    @Override
-        public void checkRoles(RoleChecker roleChecker) throws SecurityException {
-            roleChecker.check(this, Roles.SLAVE);
-        }
 
+    @Override
+    public void checkRoles(RoleChecker roleChecker) throws SecurityException {
+        roleChecker.check(this, Roles.SLAVE);
+    }
 }

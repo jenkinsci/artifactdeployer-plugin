@@ -23,7 +23,6 @@
 package org.jenkinsci.plugins.artifactdeployer;
 
 import hudson.model.Action;
-
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +33,8 @@ import java.util.Map;
 @Deprecated
 public class DeployedArtifacts implements Action {
 
-    private Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo = new HashMap<Integer, List<ArtifactDeployerVO>>();
+    private Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo =
+            new HashMap<Integer, List<ArtifactDeployerVO>>();
 
     public String getIconFileName() {
         return null;
@@ -58,5 +58,4 @@ public class DeployedArtifacts implements Action {
         artifactDeployerBuildAction.setArtifactsInfo(null, deployedArtifactsInfo);
         return artifactDeployerBuildAction;
     }
-
 }
