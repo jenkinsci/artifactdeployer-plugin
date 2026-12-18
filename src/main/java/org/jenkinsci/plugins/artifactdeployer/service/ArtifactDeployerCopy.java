@@ -38,7 +38,7 @@ import org.jenkinsci.remoting.RoleChecker;
 /**
  * @author Gregory Boissinot
  */
-public class ArtifactDeployerCopy implements FilePath.FileCallable<List<ArtifactDeployerVO>> {
+public class ArtifactDeployerCopy implements FilePath.FileCallable<DeploymentResult> {
 
     private BuildListener listener;
 
@@ -67,15 +67,15 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<List<Artifact
         this.numberOfCurrentDeployedArtifacts = numberOfCurrentDeployedArtifacts;
     }
 
-    public List<ArtifactDeployerVO> invoke(File localBasedir, VirtualChannel channel)
-            throws IOException, InterruptedException {
+    public DeploymentResult invoke(File localBasedir, VirtualChannel channel) throws IOException, InterruptedException {
 
         String remote = outputFilePath.getRemote();
         FileSet fileSet = Util.createFileSet(localBasedir, includes, excludes);
         int inputFiles = fileSet.size();
 
         LocalCopy localCopy = new LocalCopy();
-        List<File> outputFilesList = localCopy.copyAndGetNumbers(fileSet, flatten, new File(remote));
+        LocalCopy.Result copied = localCopy.copy(fileSet, flatten, new File(remote));
+        List<File> outputFilesList = copied.getFiles();
         if (inputFiles != outputFilesList.size()) {
             listener.getLogger()
                     .println(String.format(
@@ -97,7 +97,14 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<List<Artifact
             deploymentResultEntry.setRemotePath(renoteFile.getPath());
             deployedArtifactsResultList.add(deploymentResultEntry);
         }
-        return deployedArtifactsResultList;
+        // The remote location itself is created by the plugin, so it goes away with the build when nothing else is in
+        // it.
+        List<String> createdDirectories = new LinkedList<String>();
+        createdDirectories.add(new File(remote).getPath());
+        for (File directory : copied.getDirectories()) {
+            createdDirectories.add(directory.getPath());
+        }
+        return new DeploymentResult(deployedArtifactsResultList, createdDirectories);
     }
 
     @Override

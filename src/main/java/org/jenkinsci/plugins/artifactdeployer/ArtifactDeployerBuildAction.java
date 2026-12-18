@@ -41,6 +41,20 @@ public class ArtifactDeployerBuildAction implements Action, StaplerProxy {
     private Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo =
             new HashMap<Integer, List<ArtifactDeployerVO>>();
 
+    /** The directories each deployment created, by entry. Missing in builds saved by older versions. */
+    private Map<Integer, List<String>> createdDirectories = new HashMap<Integer, List<String>>();
+
+    public void setCreatedDirectories(Map<Integer, List<String>> createdDirectories) {
+        getCreatedDirectories().putAll(createdDirectories);
+    }
+
+    public Map<Integer, List<String>> getCreatedDirectories() {
+        if (createdDirectories == null) {
+            createdDirectories = new HashMap<Integer, List<String>>();
+        }
+        return createdDirectories;
+    }
+
     public void setArtifactsInfo(
             AbstractBuild<?, ?> owner, Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo) {
         this.owner = owner;

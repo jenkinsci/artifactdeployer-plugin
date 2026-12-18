@@ -25,6 +25,7 @@ package org.jenkinsci.plugins.artifactdeployer;
 import hudson.Extension;
 import hudson.FilePath;
 import hudson.Launcher;
+import hudson.RelativePath;
 import hudson.model.*;
 import hudson.model.listeners.RunListener;
 import hudson.tasks.BuildStepDescriptor;
@@ -39,10 +40,10 @@ import java.util.logging.Logger;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
+import org.jenkinsci.plugins.artifactdeployer.service.DeploymentResult;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.QueryParameter;
-import hudson.RelativePath;
 import org.kohsuke.stapler.verb.POST;
 
 /**
@@ -78,8 +79,9 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
                 deployedArtifactsService.getOrCreateAction(build);
         final FilePath workspace = build.getWorkspace();
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts;
+        Map<Integer, List<String>> createdDirectories = new HashMap<Integer, List<String>>();
         try {
-            deployedArtifacts = processDeployment(build, listener, workspace);
+            deployedArtifacts = processDeployment(build, listener, workspace, createdDirectories);
         } catch (ArtifactDeployerException ae) {
             listener.getLogger().println("[ArtifactDeployer] - [ERROR] -  Failed to deploy. " + ae.getMessage());
             if (ae.getCause() != null) {
@@ -92,13 +94,17 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         }
 
         artifactDeployerBuildActionAction.setArtifactsInfo(build, deployedArtifacts);
+        artifactDeployerBuildActionAction.setCreatedDirectories(createdDirectories);
         listener.getLogger().println("[ArtifactDeployer] - Stopping deployment from the build step ...");
 
         return true;
     }
 
     private Map<Integer, List<ArtifactDeployerVO>> processDeployment(
-            final AbstractBuild<?, ?> build, final BuildListener listener, FilePath workspace)
+            final AbstractBuild<?, ?> build,
+            final BuildListener listener,
+            FilePath workspace,
+            Map<Integer, List<String>> createdDirectories)
             throws IOException, InterruptedException {
 
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
@@ -136,7 +142,8 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
                 listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
         ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
         FilePath basedirFilePath = deployerManager.getBasedirFilePath(workspace, basedir);
-        List<ArtifactDeployerVO> results = basedirFilePath.act(deployerCopy);
+        DeploymentResult deployment = basedirFilePath.act(deployerCopy);
+        List<ArtifactDeployerVO> results = deployment.getFiles();
 
         if (isFailNoFilesDeploy(results, entry)) {
             throw new ArtifactDeployerException("Can't find any artifacts to deploy with the following configuration :"
@@ -144,6 +151,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         }
 
         deployedArtifacts.put(entry.getUniqueId(), results);
+        createdDirectories.put(entry.getUniqueId(), deployment.getDirectories());
         return deployedArtifacts;
     }
 
@@ -246,6 +254,16 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
                                         }
                                     }
                                 }
+                            }
+
+                            // Last, because a directory is only deleted when it is empty.
+                            List<String> createdDirectories = artifactDeployerBuildAction
+                                    .getCreatedDirectories()
+                                    .get(entry.getUniqueId());
+                            FilePath directoriesWorkspace = build.getWorkspace();
+                            if (createdDirectories != null && directoriesWorkspace != null) {
+                                new ArtifactDeployerManager()
+                                        .deleteEmptyDirectories(directoriesWorkspace.getChannel(), createdDirectories);
                             }
                         }
                     }

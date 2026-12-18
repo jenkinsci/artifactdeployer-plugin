@@ -46,12 +46,39 @@ public class LocalCopy {
 
     private static final Logger LOGGER = Logger.getLogger(LocalCopy.class.getName());
 
+    /** The files and the directories that one copy put in the target. */
+    public static final class Result {
+
+        private final List<File> files;
+
+        private final List<File> directories;
+
+        Result(List<File> files, List<File> directories) {
+            this.files = files;
+            this.directories = directories;
+        }
+
+        public List<File> getFiles() {
+            return files;
+        }
+
+        public List<File> getDirectories() {
+            return directories;
+        }
+    }
+
     public List<File> copyAndGetNumbers(FileSet fileSet, boolean flatten, File target)
             throws ArtifactDeployerException {
+        return copy(fileSet, flatten, target).getFiles();
+    }
+
+    public Result copy(FileSet fileSet, boolean flatten, File target) throws ArtifactDeployerException {
 
         class CopyImpl extends Copy {
 
             private final List<File> deployedFiles = new ArrayList<File>();
+
+            private final List<File> deployedDirectories = new ArrayList<File>();
 
             public CopyImpl() {
                 setProject(new org.apache.tools.ant.Project());
@@ -64,6 +91,12 @@ public class LocalCopy {
                         deployedFiles.add(new File(f));
                     }
                 }
+                // The empty folders are created too, so they have to be known to be removed with the build.
+                for (String[] targets : dirCopyMap.values()) {
+                    for (String d : targets) {
+                        deployedDirectories.add(new File(d));
+                    }
+                }
                 super.doFileOperations();
                 for (Map.Entry<String, String[]> copied : fileCopyMap.entrySet()) {
                     for (String f : copied.getValue()) {
@@ -74,6 +107,10 @@ public class LocalCopy {
 
             public List<File> getDeployedFiles() {
                 return deployedFiles;
+            }
+
+            public List<File> getDeployedDirectories() {
+                return deployedDirectories;
             }
         }
 
@@ -91,7 +128,7 @@ public class LocalCopy {
         } catch (BuildException be) {
             throw new ArtifactDeployerException("Error on copying file.", be);
         }
-        return copyTask.getDeployedFiles();
+        return new Result(copyTask.getDeployedFiles(), copyTask.getDeployedDirectories());
     }
 
     /**
