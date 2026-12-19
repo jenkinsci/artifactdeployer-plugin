@@ -47,7 +47,9 @@ public class LocalCopy {
     private static final Logger LOGGER = Logger.getLogger(LocalCopy.class.getName());
 
     /** The files and the directories that one copy put in the target. */
-    public static final class Result {
+    public static final class Result implements java.io.Serializable {
+
+        private static final long serialVersionUID = 1L;
 
         private final List<File> files;
 
@@ -67,6 +69,26 @@ public class LocalCopy {
         }
     }
 
+    /**
+     * The copy failed. The result is what it planned to put in the target, part of it may not have been copied. It
+     * leaves out what was already in the target before, which may be still the old content.
+     */
+    public static final class CopyFailedException extends ArtifactDeployerException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final Result partialResult;
+
+        CopyFailedException(String message, Throwable cause, Result partialResult) {
+            super(message, cause);
+            this.partialResult = partialResult;
+        }
+
+        public Result getPartialResult() {
+            return partialResult;
+        }
+    }
+
     public List<File> copyAndGetNumbers(FileSet fileSet, boolean flatten, File target)
             throws ArtifactDeployerException {
         return copy(fileSet, flatten, target).getFiles();
@@ -80,6 +102,9 @@ public class LocalCopy {
 
             private final List<File> deployedDirectories = new ArrayList<File>();
 
+            /** The targets that were already there before this copy: an earlier deployment put them. */
+            private final List<File> alreadyThere = new ArrayList<File>();
+
             public CopyImpl() {
                 setProject(new org.apache.tools.ant.Project());
             }
@@ -88,7 +113,11 @@ public class LocalCopy {
             protected void doFileOperations() {
                 for (String[] targets : fileCopyMap.values()) {
                     for (String f : targets) {
-                        deployedFiles.add(new File(f));
+                        File target = new File(f);
+                        deployedFiles.add(target);
+                        if (target.exists()) {
+                            alreadyThere.add(target);
+                        }
                     }
                 }
                 // The empty folders are created too, so they have to be known to be removed with the build.
@@ -109,6 +138,16 @@ public class LocalCopy {
                 return deployedFiles;
             }
 
+            /**
+             * The files this copy planned to write, without the ones that were already there. When the copy fails, those
+             * may be still the old ones, from an earlier deployment, and the build must not delete them.
+             */
+            public List<File> getDeployedFilesThatWereNotThere() {
+                List<File> files = new ArrayList<File>(deployedFiles);
+                files.removeAll(alreadyThere);
+                return files;
+            }
+
             public List<File> getDeployedDirectories() {
                 return deployedDirectories;
             }
@@ -126,7 +165,10 @@ public class LocalCopy {
         try {
             copyTask.execute();
         } catch (BuildException be) {
-            throw new ArtifactDeployerException("Error on copying file.", be);
+            throw new CopyFailedException(
+                    "Error on copying file.",
+                    be,
+                    new Result(copyTask.getDeployedFilesThatWereNotThere(), copyTask.getDeployedDirectories()));
         }
         return new Result(copyTask.getDeployedFiles(), copyTask.getDeployedDirectories());
     }

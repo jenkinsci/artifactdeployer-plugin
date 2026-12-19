@@ -41,6 +41,7 @@ import java.util.*;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
+import org.jenkinsci.plugins.artifactdeployer.service.DeploymentFailedException;
 import org.jenkinsci.plugins.artifactdeployer.service.DeploymentResult;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -122,13 +123,13 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             DeployedArtifactsActionManager deployedArtifactsService = DeployedArtifactsActionManager.getInstance();
             ArtifactDeployerBuildAction artifactDeployerBuildActionAction =
                     deployedArtifactsService.getOrCreateAction(build);
-            Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts;
+            Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
             Map<Integer, List<String>> createdDirectories = new HashMap<Integer, List<String>>();
             try {
                 int currentTotalDeployedCounter = artifactDeployerBuildActionAction
                         .getDeployedArtifactsInfo()
                         .size();
-                deployedArtifacts = processDeployment(build, listener, currentTotalDeployedCounter, createdDirectories);
+                processDeployment(build, listener, currentTotalDeployedCounter, deployedArtifacts, createdDirectories);
             } catch (ArtifactDeployerException ae) {
                 listener.getLogger().println("[ArtifactDeployer] - [ERROR] - Failed to deploy. " + ae.getMessage());
                 if (ae.getCause() != null) {
@@ -137,31 +138,41 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
                                     + ae.getCause().getMessage());
                 }
                 build.setResult(Result.FAILURE);
+                // What was copied before the failure has to be deleted with the build too.
+                recordDeployment(build, artifactDeployerBuildActionAction, deployedArtifacts, createdDirectories);
                 return false;
             }
 
-            artifactDeployerBuildActionAction.setArtifactsInfo(build, deployedArtifacts);
-            artifactDeployerBuildActionAction.setCreatedDirectories(createdDirectories);
-            List<Integer> entriesToDelete = new ArrayList<Integer>();
-            for (ArtifactDeployerEntry entry : entries) {
-                if (entry.isDeleteRemoteArtifacts()) {
-                    entriesToDelete.add(entry.getUniqueId());
-                }
-            }
-            artifactDeployerBuildActionAction.recordPublisherEntriesToDelete(entriesToDelete);
+            recordDeployment(build, artifactDeployerBuildActionAction, deployedArtifacts, createdDirectories);
             listener.getLogger().println("[ArtifactDeployer] - Stopping deployment from the post-action...");
         }
         return true;
     }
 
-    private Map<Integer, List<ArtifactDeployerVO>> processDeployment(
+    private void recordDeployment(
+            AbstractBuild<?, ?> build,
+            ArtifactDeployerBuildAction action,
+            Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts,
+            Map<Integer, List<String>> createdDirectories) {
+        action.setArtifactsInfo(build, deployedArtifacts);
+        action.setCreatedDirectories(createdDirectories);
+        List<Integer> entriesToDelete = new ArrayList<Integer>();
+        for (ArtifactDeployerEntry entry : entries) {
+            if (entry.isDeleteRemoteArtifacts() && deployedArtifacts.containsKey(entry.getUniqueId())) {
+                entriesToDelete.add(entry.getUniqueId());
+            }
+        }
+        action.recordPublisherEntriesToDelete(entriesToDelete);
+    }
+
+    private void processDeployment(
             AbstractBuild<?, ?> build,
             final BuildListener listener,
             int currentNbDeployedArtifacts,
+            Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts,
             Map<Integer, List<String>> createdDirectories)
             throws ArtifactDeployerException {
 
-        Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
         FilePath workspace = build.getWorkspace();
 
         int numberOfCurrentDeployedArtifacts = currentNbDeployedArtifacts;
@@ -215,6 +226,13 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             DeploymentResult deployment;
             try {
                 deployment = basedirFilPath.act(deployerCopy);
+            } catch (DeploymentFailedException failure) {
+                // Some files may already be in the remote location: keep them, to delete them with the build.
+                deployedArtifacts.put(
+                        entry.getUniqueId(), failure.getPartialResult().getFiles());
+                createdDirectories.put(
+                        entry.getUniqueId(), failure.getPartialResult().getDirectories());
+                throw failure;
             } catch (IOException ioe) {
                 throw new ArtifactDeployerException(ioe);
             } catch (InterruptedException ie) {
@@ -222,6 +240,8 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             }
 
             List<ArtifactDeployerVO> results = deployment.getFiles();
+            deployedArtifacts.put(entry.getUniqueId(), results);
+            createdDirectories.put(entry.getUniqueId(), deployment.getDirectories());
             if (isFailNoFilesDeploy(results, entry)) {
                 throw new ArtifactDeployerException(
                         "Can't find any artifacts to deploy with the following configuration :"
@@ -229,10 +249,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             }
 
             numberOfCurrentDeployedArtifacts += results.size();
-            deployedArtifacts.put(entry.getUniqueId(), results);
-            createdDirectories.put(entry.getUniqueId(), deployment.getDirectories());
         }
-        return deployedArtifacts;
     }
 
     private boolean isFailNoFilesDeploy(List<ArtifactDeployerVO> results, ArtifactDeployerEntry entry) {

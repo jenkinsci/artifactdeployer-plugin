@@ -37,6 +37,7 @@ import java.util.*;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
+import org.jenkinsci.plugins.artifactdeployer.service.DeploymentFailedException;
 import org.jenkinsci.plugins.artifactdeployer.service.DeploymentResult;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -75,10 +76,10 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         ArtifactDeployerBuildAction artifactDeployerBuildActionAction =
                 deployedArtifactsService.getOrCreateAction(build);
         final FilePath workspace = build.getWorkspace();
-        Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts;
+        Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
         Map<Integer, List<String>> createdDirectories = new HashMap<Integer, List<String>>();
         try {
-            deployedArtifacts = processDeployment(build, listener, workspace, createdDirectories);
+            processDeployment(build, listener, workspace, deployedArtifacts, createdDirectories);
         } catch (ArtifactDeployerException ae) {
             listener.getLogger().println("[ArtifactDeployer] - [ERROR] -  Failed to deploy. " + ae.getMessage());
             if (ae.getCause() != null) {
@@ -87,26 +88,38 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
                                 + ae.getCause().getMessage());
             }
             build.setResult(Result.FAILURE);
+            // What was copied before the failure has to be deleted with the build too.
+            recordDeployment(artifactDeployerBuildActionAction, build, deployedArtifacts, createdDirectories);
             return false;
         }
 
-        artifactDeployerBuildActionAction.setArtifactsInfo(build, deployedArtifacts);
-        artifactDeployerBuildActionAction.setCreatedDirectories(createdDirectories);
-        artifactDeployerBuildActionAction.recordBuilderEntriesToDelete(
-                entry.isDeleteRemoteArtifacts() ? List.of(entry.getUniqueId()) : List.of());
+        recordDeployment(artifactDeployerBuildActionAction, build, deployedArtifacts, createdDirectories);
         listener.getLogger().println("[ArtifactDeployer] - Stopping deployment from the build step ...");
 
         return true;
     }
 
-    private Map<Integer, List<ArtifactDeployerVO>> processDeployment(
+    private void recordDeployment(
+            ArtifactDeployerBuildAction action,
+            AbstractBuild<?, ?> build,
+            Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts,
+            Map<Integer, List<String>> createdDirectories) {
+        action.setArtifactsInfo(build, deployedArtifacts);
+        action.setCreatedDirectories(createdDirectories);
+        action.recordBuilderEntriesToDelete(
+                entry.isDeleteRemoteArtifacts() && deployedArtifacts.containsKey(entry.getUniqueId())
+                        ? List.of(entry.getUniqueId())
+                        : List.of());
+    }
+
+    private void processDeployment(
             final AbstractBuild<?, ?> build,
             final BuildListener listener,
             FilePath workspace,
+            Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts,
             Map<Integer, List<String>> createdDirectories)
             throws IOException, InterruptedException {
 
-        Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
         final String includes = build.getEnvironment(listener).expand(entry.getIncludes());
         final String excludes = build.getEnvironment(listener).expand(entry.getExcludes());
         final String basedir = build.getEnvironment(listener).expand(entry.getBasedir());
@@ -141,17 +154,25 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
                 listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
         ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
         FilePath basedirFilePath = deployerManager.getBasedirFilePath(workspace, basedir);
-        DeploymentResult deployment = basedirFilePath.act(deployerCopy);
+        DeploymentResult deployment;
+        try {
+            deployment = basedirFilePath.act(deployerCopy);
+        } catch (DeploymentFailedException failure) {
+            // Some files may already be in the remote location: keep them, to delete them with the build.
+            deployedArtifacts.put(
+                    entry.getUniqueId(), failure.getPartialResult().getFiles());
+            createdDirectories.put(
+                    entry.getUniqueId(), failure.getPartialResult().getDirectories());
+            throw failure;
+        }
         List<ArtifactDeployerVO> results = deployment.getFiles();
+        deployedArtifacts.put(entry.getUniqueId(), results);
+        createdDirectories.put(entry.getUniqueId(), deployment.getDirectories());
 
         if (isFailNoFilesDeploy(results, entry)) {
             throw new ArtifactDeployerException("Can't find any artifacts to deploy with the following configuration :"
                     + printConfiguration(includes, excludes, basedirFilePath.getRemote(), outputPath));
         }
-
-        deployedArtifacts.put(entry.getUniqueId(), results);
-        createdDirectories.put(entry.getUniqueId(), deployment.getDirectories());
-        return deployedArtifacts;
     }
 
     boolean isFailNoFilesDeploy(List<ArtifactDeployerVO> results, ArtifactDeployerEntry entry) {

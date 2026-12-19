@@ -74,7 +74,14 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<DeploymentRes
         int inputFiles = fileSet.size();
 
         LocalCopy localCopy = new LocalCopy();
-        LocalCopy.Result copied = localCopy.copy(fileSet, flatten, new File(remote));
+        LocalCopy.Result copied;
+        try {
+            copied = localCopy.copy(fileSet, flatten, new File(remote));
+        } catch (LocalCopy.CopyFailedException failure) {
+            // Some files may already be in the remote location, so the build has to know about them.
+            throw new DeploymentFailedException(
+                    failure.getMessage(), toDeploymentResult(failure.getPartialResult(), remote), failure.getCause());
+        }
         List<File> outputFilesList = copied.getFiles();
         if (inputFiles != outputFilesList.size()) {
             listener.getLogger()
@@ -88,8 +95,12 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<DeploymentRes
                             outputFilesList.size(), localBasedir.getPath(), outputFilePath));
         }
 
+        return toDeploymentResult(copied, remote);
+    }
+
+    private DeploymentResult toDeploymentResult(LocalCopy.Result copied, String remote) {
         List<ArtifactDeployerVO> deployedArtifactsResultList = new LinkedList<ArtifactDeployerVO>();
-        for (File renoteFile : outputFilesList) {
+        for (File renoteFile : copied.getFiles()) {
             ArtifactDeployerVO deploymentResultEntry = new ArtifactDeployerVO();
             deploymentResultEntry.setId(++numberOfCurrentDeployedArtifacts);
             deploymentResultEntry.setDeployed(true);
