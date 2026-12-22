@@ -126,9 +126,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
             Map<Integer, List<String>> createdDirectories = new HashMap<Integer, List<String>>();
             try {
-                int currentTotalDeployedCounter = artifactDeployerBuildActionAction
-                        .getDeployedArtifactsInfo()
-                        .size();
+                int currentTotalDeployedCounter = artifactDeployerBuildActionAction.getDeployedArtifactsCount();
                 processDeployment(build, listener, currentTotalDeployedCounter, deployedArtifacts, createdDirectories);
             } catch (ArtifactDeployerException ae) {
                 listener.getLogger().println("[ArtifactDeployer] - [ERROR] - Failed to deploy. " + ae.getMessage());
