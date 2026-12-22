@@ -29,6 +29,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -87,6 +89,29 @@ public class LocalCopy {
         public Result getPartialResult() {
             return partialResult;
         }
+    }
+
+    /**
+     * Finds the source files that a flattened copy puts in the same target, because they have the same name in
+     * different folders. Only one file of each group can be kept.
+     *
+     * <p>It looks at all the matching source files and not only at the ones Ant is about to copy, because Ant leaves
+     * out the files that are already up to date in the target.
+     *
+     * @return the paths of the source files, relative to the base directory and sorted, by common target
+     */
+    static Map<File, List<String>> findSameTargets(FileSet fileSet, File target) {
+        // File compares the paths like the platform does, so App.txt and app.txt are the same target on Windows.
+        Map<File, List<String>> sourcesByTarget = new LinkedHashMap<File, List<String>>();
+        for (String source : fileSet.getDirectoryScanner().getIncludedFiles()) {
+            File targetFile = new File(target, new File(source).getName());
+            sourcesByTarget
+                    .computeIfAbsent(targetFile, key -> new ArrayList<String>())
+                    .add(source.replace(File.separatorChar, '/'));
+        }
+        sourcesByTarget.values().removeIf(sources -> sources.size() < 2);
+        sourcesByTarget.values().forEach(Collections::sort);
+        return sourcesByTarget;
     }
 
     public List<File> copyAndGetNumbers(FileSet fileSet, boolean flatten, File target)
