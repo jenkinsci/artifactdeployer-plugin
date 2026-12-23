@@ -1,6 +1,7 @@
 package org.jenkinsci.plugins.artifactdeployer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.FilePath;
@@ -55,6 +56,36 @@ class ArtifactDeployerDeployTest {
 
         assertEquals(200, file.getWebResponse().getStatusCode());
         assertEquals("echo hi", file.getWebResponse().getContentAsString());
+    }
+
+    @Test
+    void downloadLinksServeTheRightFilesAcrossBuildStepAndPostBuildAction(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        List<String> files = List.of("a1.txt", "a2.txt", "a3.txt", "b1.log", "b2.log");
+        project.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws IOException, InterruptedException {
+                for (String name : files) {
+                    build.getWorkspace().child(name).write(name, "UTF-8");
+                }
+                return true;
+            }
+        });
+        project.getBuildersList()
+                .add(new ArtifactDeployerBuilder("*.txt", null, null, target.toString(), false, false, false, false));
+        ArtifactDeployerEntry logs =
+                new ArtifactDeployerEntry("*.log", null, null, target.toString(), false, false, false, false);
+        project.getPublishersList().add(new ArtifactDeployerPublisher(List.of(logs), false));
+
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+        HtmlPage page = j.createWebClient().goTo(build.getUrl() + "deployedArtifacts/");
+        for (String name : files) {
+            HtmlAnchor download = page.getFirstByXPath("//tr[td[contains(., '" + name + "')]]//a");
+            assertNotNull(download, name);
+            Page file = download.click();
+            assertEquals(name, file.getWebResponse().getContentAsString(), name);
+        }
     }
 
     @Test
