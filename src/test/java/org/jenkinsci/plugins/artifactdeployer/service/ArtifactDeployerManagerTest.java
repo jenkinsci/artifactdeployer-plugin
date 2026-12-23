@@ -13,6 +13,13 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ArtifactDeployerManagerTest {
 
+    @Test
+    void missingWorkspaceReportsDeploymentFailure() {
+        ArtifactDeployerException error =
+                assertThrows(ArtifactDeployerException.class, () -> ArtifactDeployerManager.requireWorkspace(null));
+        assertEquals("Cannot deploy artifacts because the build workspace is unavailable.", error.getMessage());
+    }
+
     @TempDir
     Path tempDir;
 
