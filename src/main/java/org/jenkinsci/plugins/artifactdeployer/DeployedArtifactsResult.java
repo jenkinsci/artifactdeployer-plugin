@@ -1,3 +1,4 @@
+
 /**
  * The MIT License
  * Copyright (c) 2014 Gregory Boissinot and all contributors
@@ -22,12 +23,24 @@
  */
 package org.jenkinsci.plugins.artifactdeployer;
 
+import hudson.FilePath;
 import hudson.model.AbstractBuild;
 import hudson.model.Item;
 import jakarta.servlet.ServletException;
-import java.io.File;
 import java.io.IOException;
-import java.util.*;
+import java.io.InputStream;
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.SortedSet;
+import java.util.TreeSet;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.verb.GET;
@@ -37,7 +50,11 @@ import org.kohsuke.stapler.verb.GET;
  */
 public class DeployedArtifactsResult {
 
-    private ArtifactDeployerBuildAction artifactDeployerBuildAction;
+    private static final Logger LOGGER = Logger.getLogger(DeployedArtifactsResult.class.getName());
+
+    private static final String ARTIFACT_LINK_PREFIX = "/artifact.";
+
+    private final ArtifactDeployerBuildAction artifactDeployerBuildAction;
 
     public DeployedArtifactsResult(ArtifactDeployerBuildAction artifactDeployerBuildAction) {
         this.artifactDeployerBuildAction = artifactDeployerBuildAction;
@@ -49,69 +66,223 @@ public class DeployedArtifactsResult {
 
     @SuppressWarnings("unused")
     public Collection<ArtifactDeployerVO> getAllArtifacts() {
-
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo =
                 artifactDeployerBuildAction.getDeployedArtifactsInfo();
 
-        Comparator<ArtifactDeployerVO> comparator = new Comparator<ArtifactDeployerVO>() {
-            public int compare(ArtifactDeployerVO artifactDeployer1, ArtifactDeployerVO artifactDeployer2) {
-                if (artifactDeployer1 == null || artifactDeployer2 == null) {
-                    return 0;
-                }
+        Comparator<ArtifactDeployerVO> comparator = Comparator
+                .comparing(
+                        ArtifactDeployerVO::getRemotePath,
+                        Comparator.nullsLast(String::compareTo))
+                .thenComparingInt(ArtifactDeployerVO::getId);
 
-                String remotePath1 = artifactDeployer1.getRemotePath();
-                String remotePath2 = artifactDeployer2.getRemotePath();
-                if (remotePath1 == null || remotePath2 == null) {
-                    return 0;
-                }
-                return remotePath1.compareTo(remotePath2);
-            }
-        };
+        SortedSet<ArtifactDeployerVO> result = new TreeSet<>(comparator);
 
-        SortedSet<ArtifactDeployerVO> result = new TreeSet<ArtifactDeployerVO>(comparator);
         if (deployedArtifactsInfo != null) {
-            for (List<ArtifactDeployerVO> list : deployedArtifactsInfo.values()) {
-                result.addAll(list);
+            for (List<ArtifactDeployerVO> artifacts : deployedArtifactsInfo.values()) {
+                if (artifacts != null) {
+                    result.addAll(artifacts);
+                }
             }
         }
+
         return result;
+    }
+
+    /**
+     * Gets metadata for a deployed artifact.
+     * Metadata is unavailable when the file is missing or its agent cannot be reached.
+     */
+    @SuppressWarnings("unused")
+    public ArtifactMetadata getArtifactMetadata(ArtifactDeployerVO artifact) {
+        FilePath file = getArtifactFilePath(artifact);
+
+        if (file == null) {
+            return ArtifactMetadata.unavailable();
+        }
+
+        try {
+            if (!file.exists() || file.isDirectory()) {
+                return ArtifactMetadata.unavailable();
+            }
+
+            return new ArtifactMetadata(true, formatSize(file.length()), formatDate(file.lastModified()));
+        } catch (IOException e) {
+            LOGGER.log(Level.FINE, "Could not retrieve deployed artifact metadata.", e);
+            return ArtifactMetadata.unavailable();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOGGER.log(Level.FINE, "Interrupted while retrieving deployed artifact metadata.", e);
+            return ArtifactMetadata.unavailable();
+        }
+    }
+
+    private FilePath getArtifactFilePath(ArtifactDeployerVO artifact) {
+        if (artifact == null || artifact.getRemotePath() == null || getOwner() == null) {
+            return null;
+        }
+
+        FilePath workspace = getOwner().getWorkspace();
+
+        if (workspace == null) {
+            return null;
+        }
+
+        return new FilePath(workspace.getChannel(), artifact.getRemotePath());
+    }
+
+    private String formatSize(long size) {
+        if (size < 1024) {
+            return size + " B";
+        }
+
+        double value = size;
+        String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unit = 0;
+
+        while (value >= 1024 && unit < units.length - 1) {
+            value /= 1024;
+            unit++;
+        }
+
+        return String.format(Locale.ENGLISH, "%.1f %s", value, units[unit]);
+    }
+
+    private String formatDate(long timestamp) {
+        return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(new Date(timestamp));
     }
 
     @SuppressWarnings("unused")
     @GET
-    public void doDownload(final StaplerRequest2 request, final StaplerResponse2 response)
+    public void doDownload(StaplerRequest2 request, StaplerResponse2 response)
             throws IOException, ServletException {
-        getOwner().checkPermission(Item.READ);
 
-        String restOfPath = request.getRestOfPath();
-        if (restOfPath == null) {
+        AbstractBuild<?, ?> owner = getOwner();
+
+        if (owner == null) {
+            response.sendError(404);
             return;
         }
 
-        final String artifactPattenLink = "/artifact.";
-        if (restOfPath.startsWith(artifactPattenLink)) {
-            int id = Integer.parseInt(restOfPath.split(artifactPattenLink)[1]);
-            ArtifactDeployerVO selectedArtifact = getArtifactDeployerVO(id);
-            if (selectedArtifact != null) {
-                response.setHeader(
-                        "Content-Disposition", "attachment;filename=\"" + selectedArtifact.getFileName() + "\"");
-                response.serveFile(
-                        request,
-                        new File(selectedArtifact.getRemotePath()).toURI().toURL());
-            }
+        owner.checkPermission(Item.READ);
+
+        String restOfPath = request.getRestOfPath();
+
+        if (restOfPath == null || !restOfPath.startsWith(ARTIFACT_LINK_PREFIX)) {
+            response.sendError(404);
+            return;
         }
+
+        int id;
+
+        try {
+            id = Integer.parseInt(restOfPath.substring(ARTIFACT_LINK_PREFIX.length()));
+        } catch (NumberFormatException e) {
+            response.sendError(404);
+            return;
+        }
+
+        ArtifactDeployerVO artifact = getArtifactDeployerVO(id);
+
+        if (artifact == null) {
+            response.sendError(404);
+            return;
+        }
+
+        FilePath file = getArtifactFilePath(artifact);
+
+        if (file == null) {
+            response.sendError(503);
+            return;
+        }
+
+        InputStream inputStream;
+        long size;
+        long lastModified;
+
+        try {
+            if (!file.exists() || file.isDirectory()) {
+                response.sendError(404);
+                return;
+            }
+
+            size = file.length();
+            lastModified = file.lastModified();
+            inputStream = file.read();
+        } catch (IOException e) {
+            LOGGER.log(Level.FINE, "Could not access deployed artifact for download.", e);
+            response.sendError(503);
+            return;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            response.sendError(503);
+            return;
+        }
+
+        String fileName = artifact.getFileName();
+
+        if (fileName == null || fileName.isBlank()) {
+            fileName = file.getName();
+        }
+
+        fileName = fileName.replace("\"", "").replace("\r", "").replace("\n", "");
+
+        response.setHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+        response.serveFile(request, inputStream, lastModified, 0, size, fileName);
     }
 
     private ArtifactDeployerVO getArtifactDeployerVO(int id) {
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo =
                 artifactDeployerBuildAction.getDeployedArtifactsInfo();
+
+        if (deployedArtifactsInfo == null) {
+            return null;
+        }
+
         for (List<ArtifactDeployerVO> entryList : deployedArtifactsInfo.values()) {
+            if (entryList == null) {
+                continue;
+            }
+
             for (ArtifactDeployerVO entry : entryList) {
-                if (entry.getId() == id) {
+                if (entry != null && entry.getId() == id) {
                     return entry;
                 }
             }
         }
+
         return null;
+    }
+
+    /**
+     * Metadata displayed by the deployed artifacts page.
+     */
+    public static class ArtifactMetadata {
+
+        private final boolean available;
+        private final String size;
+        private final String lastModified;
+
+        private ArtifactMetadata(boolean available, String size, String lastModified) {
+            this.available = available;
+            this.size = size;
+            this.lastModified = lastModified;
+        }
+
+        public static ArtifactMetadata unavailable() {
+            return new ArtifactMetadata(false, null, null);
+        }
+
+        public boolean isAvailable() {
+            return available;
+        }
+
+        public String getFormattedSize() {
+            return size;
+        }
+
+        public String getLastModified() {
+            return lastModified;
+        }
     }
 }
