@@ -77,6 +77,43 @@ class ArtifactDeployerDeployTest {
         j.assertLogNotContains("have been copied", build);
     }
 
+    @Test
+    void flattenWarnsAboutFilesWithTheSameName(JenkinsRule j) throws Exception {
+        FreeStyleBuild build = deployTwoFilesWithTheSameName(j, true);
+
+        assertTrue(Files.exists(target.resolve("app.txt")), "The file was not deployed");
+        j.assertLogContains(
+                "WARNING: 'Flatten' is enabled and 2 files have the same target '" + target.resolve("app.txt")
+                        + "', so only one of them is kept: x/app.txt, y/app.txt",
+                build);
+    }
+
+    @Test
+    void sameNameWithoutFlattenDoesNotWarn(JenkinsRule j) throws Exception {
+        FreeStyleBuild build = deployTwoFilesWithTheSameName(j, false);
+
+        assertEquals("from x", Files.readString(target.resolve("x").resolve("app.txt")));
+        assertEquals("from y", Files.readString(target.resolve("y").resolve("app.txt")));
+        j.assertLogNotContains("WARNING", build);
+    }
+
+    private FreeStyleBuild deployTwoFilesWithTheSameName(JenkinsRule j, boolean flatten) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws IOException, InterruptedException {
+                build.getWorkspace().child("x/app.txt").write("from x", "UTF-8");
+                build.getWorkspace().child("y/app.txt").write("from y", "UTF-8");
+                return true;
+            }
+        });
+        ArtifactDeployerEntry entry = new ArtifactDeployerEntry(
+                "**/app.txt", null, null, target.toString(), flatten, false, false, false);
+        project.getPublishersList().add(new ArtifactDeployerPublisher(List.of(entry), false));
+        return j.buildAndAssertSuccess(project);
+    }
+
     private FreeStyleBuild assertDeployed(JenkinsRule j, boolean onAgent) throws Exception {
         FreeStyleProject project = j.createFreeStyleProject();
         if (onAgent) {

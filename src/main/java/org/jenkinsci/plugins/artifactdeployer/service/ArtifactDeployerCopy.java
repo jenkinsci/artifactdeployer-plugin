@@ -30,6 +30,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import jenkins.security.Roles;
 import org.apache.tools.ant.types.FileSet;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
@@ -73,6 +74,10 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<DeploymentRes
         FileSet fileSet = Util.createFileSet(localBasedir, includes, excludes);
         int inputFiles = fileSet.size();
 
+        if (flatten) {
+            warnAboutSameTargets(LocalCopy.findSameTargets(fileSet, new File(remote)));
+        }
+
         LocalCopy localCopy = new LocalCopy();
         LocalCopy.Result copied;
         try {
@@ -96,6 +101,15 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<DeploymentRes
         }
 
         return toDeploymentResult(copied, remote);
+    }
+
+    private void warnAboutSameTargets(Map<File, List<String>> sourcesByTarget) {
+        for (Map.Entry<File, List<String>> clash : sourcesByTarget.entrySet()) {
+            listener.getLogger()
+                    .println(String.format(
+                            "[ArtifactDeployer] - WARNING: 'Flatten' is enabled and %d files have the same target '%s', so only one of them is kept: %s",
+                            clash.getValue().size(), clash.getKey().getPath(), String.join(", ", clash.getValue())));
+        }
     }
 
     private DeploymentResult toDeploymentResult(LocalCopy.Result copied, String remote) {
