@@ -171,7 +171,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             Map<Integer, List<String>> createdDirectories)
             throws ArtifactDeployerException {
 
-        FilePath workspace = build.getWorkspace();
+        FilePath workspace = ArtifactDeployerManager.requireWorkspace(build.getWorkspace());
 
         int numberOfCurrentDeployedArtifacts = currentNbDeployedArtifacts;
         for (final ArtifactDeployerEntry entry : entries) {

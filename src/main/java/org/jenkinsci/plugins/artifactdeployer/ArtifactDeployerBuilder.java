@@ -75,10 +75,10 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         DeployedArtifactsActionManager deployedArtifactsService = DeployedArtifactsActionManager.getInstance();
         ArtifactDeployerBuildAction artifactDeployerBuildActionAction =
                 deployedArtifactsService.getOrCreateAction(build);
-        final FilePath workspace = build.getWorkspace();
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifacts = new HashMap<Integer, List<ArtifactDeployerVO>>();
         Map<Integer, List<String>> createdDirectories = new HashMap<Integer, List<String>>();
         try {
+            FilePath workspace = ArtifactDeployerManager.requireWorkspace(build.getWorkspace());
             processDeployment(build, listener, workspace, deployedArtifacts, createdDirectories);
         } catch (ArtifactDeployerException ae) {
             listener.getLogger().println("[ArtifactDeployer] - [ERROR] -  Failed to deploy. " + ae.getMessage());
