@@ -127,6 +127,16 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         final boolean flatten = entry.isFlatten();
         new ArtifactDeployerManager().validateRemote(outputPath, entry.isDeleteRemote());
 
+        // Before cleaning up: a deployment that cannot succeed must leave the earlier one in place.
+        ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
+        FilePath basedirFilePath = deployerManager.getBasedirFilePath(workspace, basedir);
+        if (entry.isDeleteRemote()
+                && entry.isFailNoFilesDeploy()
+                && !deployerManager.hasFilesToDeploy(basedirFilePath, includes, excludes)) {
+            throw new ArtifactDeployerException("Can't find any artifacts to deploy with the following configuration :"
+                    + printConfiguration(includes, excludes, basedirFilePath.getRemote(), outputPath));
+        }
+
         // Creating the remote directory
         final FilePath outputFilePath = new FilePath(workspace.getChannel(), outputPath);
         try {
@@ -152,8 +162,6 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         int numberOfCurrentDeployedArtifacts = artifactDeployerBuildActionAction.getDeployedArtifactsCount();
         ArtifactDeployerCopy deployerCopy = new ArtifactDeployerCopy(
                 listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
-        ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
-        FilePath basedirFilePath = deployerManager.getBasedirFilePath(workspace, basedir);
         DeploymentResult deployment;
         try {
             deployment = basedirFilePath.act(deployerCopy);

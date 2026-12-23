@@ -23,8 +23,10 @@
 package org.jenkinsci.plugins.artifactdeployer.service;
 
 import hudson.FilePath;
+import hudson.Util;
 import hudson.model.AbstractBuild;
 import hudson.remoting.VirtualChannel;
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -35,6 +37,7 @@ import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+import jenkins.MasterToSlaveFileCallable;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerBuildAction;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
@@ -193,6 +196,31 @@ public class ArtifactDeployerManager {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+    }
+
+    /** Whether the basedir holds at least one file that the patterns select. */
+    public boolean hasFilesToDeploy(FilePath basedir, String includes, String excludes)
+            throws IOException, InterruptedException {
+        return basedir.act(new HasFiles(includes, excludes));
+    }
+
+    private static final class HasFiles extends MasterToSlaveFileCallable<Boolean> {
+
+        private static final long serialVersionUID = 1L;
+
+        private final String includes;
+
+        private final String excludes;
+
+        private HasFiles(String includes, String excludes) {
+            this.includes = includes;
+            this.excludes = excludes;
+        }
+
+        @Override
+        public Boolean invoke(File basedir, VirtualChannel channel) {
+            return Util.createFileSet(basedir, includes, excludes).size() > 0;
         }
     }
 
