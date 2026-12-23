@@ -46,6 +46,13 @@ public class ArtifactDeployerManager {
 
     private static final Logger LOGGER = Logger.getLogger(ArtifactDeployerManager.class.getName());
 
+    public static FilePath requireWorkspace(FilePath workspace) {
+        if (workspace == null) {
+            throw new ArtifactDeployerException("Cannot deploy artifacts because the build workspace is unavailable.");
+        }
+        return workspace;
+    }
+
     /** Unix root, Windows drive letter or UNC share. */
     private static final Pattern ABSOLUTE_PATH = Pattern.compile("^(/|\\\\\\\\|[A-Za-z]:[\\\\/]).*");
 
