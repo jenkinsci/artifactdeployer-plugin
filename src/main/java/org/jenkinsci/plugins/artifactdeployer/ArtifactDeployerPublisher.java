@@ -25,7 +25,6 @@ package org.jenkinsci.plugins.artifactdeployer;
 import hudson.Extension;
 import hudson.FilePath;
 import hudson.Launcher;
-import hudson.RelativePath;
 import hudson.matrix.*;
 import hudson.model.*;
 import hudson.model.listeners.RunListener;
@@ -359,7 +358,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
         public FormValidation doCheckIncludes(
                 @AncestorInPath AbstractProject project,
                 @QueryParameter String value,
-                @RelativePath("..") @QueryParameter String basedir)
+                @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
 
@@ -375,7 +374,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
         public FormValidation doCheckExcludes(
                 @AncestorInPath AbstractProject project,
                 @QueryParameter String value,
-                @RelativePath("..") @QueryParameter String basedir)
+                @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
 
