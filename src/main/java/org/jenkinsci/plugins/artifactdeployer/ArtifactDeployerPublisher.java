@@ -184,7 +184,9 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
                 includes = build.getEnvironment(listener).expand(entry.getIncludes());
                 excludes = build.getEnvironment(listener).expand(entry.getExcludes());
                 basedir = build.getEnvironment(listener).expand(entry.getBasedir());
-                outputPath = build.getEnvironment(listener).expand(entry.getRemote());
+                outputPath = new ArtifactDeployerManager()
+                        .validatedRemote(
+                                build.getEnvironment(listener).expand(entry.getRemote()), entry.isDeleteRemote());
             } catch (IOException ioe) {
                 throw new ArtifactDeployerException(ioe);
             } catch (InterruptedException ie) {
@@ -192,7 +194,6 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             }
 
             final boolean flatten = entry.isFlatten();
-            new ArtifactDeployerManager().validateRemote(outputPath, entry.isDeleteRemote());
 
             // Before cleaning up: a deployment that cannot succeed must leave the earlier one in place.
             ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();

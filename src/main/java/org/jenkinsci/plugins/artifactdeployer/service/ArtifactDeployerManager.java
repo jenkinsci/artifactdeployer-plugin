@@ -68,16 +68,23 @@ public class ArtifactDeployerManager {
      * @param deleteRemote whether the remote directory is cleaned up before deployment
      */
     public void validateRemote(String outputPath, boolean deleteRemote) {
-        if (outputPath == null || outputPath.trim().isEmpty()) {
+        validatedRemote(outputPath, deleteRemote);
+    }
+
+    /** Returns the exact directory to use for both deployment and cleanup. */
+    public String validatedRemote(String remote, boolean deleteRemote) {
+        String outputPath = remote == null ? "" : remote.trim();
+        if (outputPath.isEmpty()) {
             throw new ArtifactDeployerException(
                     "The Remote File Location is empty. Set it to the directory to deploy to.");
         }
-        if (deleteRemote && !ABSOLUTE_PATH.matcher(outputPath.trim()).matches()) {
+        if (deleteRemote && !ABSOLUTE_PATH.matcher(outputPath).matches()) {
             throw new ArtifactDeployerException(String.format(
                     "The Remote File Location '%s' is not an absolute path. "
                             + "Use an absolute path when 'Clean-up remote directory before deployment' is enabled.",
                     outputPath));
         }
+        return outputPath;
     }
 
     /**
@@ -168,6 +175,10 @@ public class ArtifactDeployerManager {
         }
         if (path.length() <= normalizedRoot.length() || !path.startsWith(normalizedRoot)) {
             return false;
+        }
+        if (normalizedRoot.endsWith("/") || normalizedRoot.endsWith("\\")) {
+            // The root of the file system keeps its separator, so what follows is already a name.
+            return true;
         }
         char next = path.charAt(normalizedRoot.length());
         return next == '/' || next == '\\';

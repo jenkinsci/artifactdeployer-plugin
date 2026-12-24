@@ -123,9 +123,9 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         final String includes = build.getEnvironment(listener).expand(entry.getIncludes());
         final String excludes = build.getEnvironment(listener).expand(entry.getExcludes());
         final String basedir = build.getEnvironment(listener).expand(entry.getBasedir());
-        final String outputPath = build.getEnvironment(listener).expand(entry.getRemote());
+        final String outputPath = new ArtifactDeployerManager()
+                .validatedRemote(build.getEnvironment(listener).expand(entry.getRemote()), entry.isDeleteRemote());
         final boolean flatten = entry.isFlatten();
-        new ArtifactDeployerManager().validateRemote(outputPath, entry.isDeleteRemote());
 
         // Before cleaning up: a deployment that cannot succeed must leave the earlier one in place.
         ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
