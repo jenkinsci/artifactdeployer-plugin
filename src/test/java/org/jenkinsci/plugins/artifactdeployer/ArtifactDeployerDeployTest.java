@@ -89,6 +89,31 @@ class ArtifactDeployerDeployTest {
     }
 
     @Test
+    void trimsBothDeploymentPathsAndEscapesNamesOnce(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws IOException, InterruptedException {
+                build.getWorkspace().child("a&b.txt").write("text", "UTF-8");
+                build.getWorkspace().child("report.log").write("log", "UTF-8");
+                return true;
+            }
+        });
+        String remote = " " + target + " ";
+        project.getBuildersList()
+                .add(new ArtifactDeployerBuilder("*.txt", null, null, remote, false, false, false, false));
+        ArtifactDeployerEntry logs = new ArtifactDeployerEntry("*.log", null, null, remote, false, false, false, false);
+        project.getPublishersList().add(new ArtifactDeployerPublisher(List.of(logs), false));
+
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+        assertEquals("text", Files.readString(target.resolve("a&b.txt")));
+        assertEquals("log", Files.readString(target.resolve("report.log")));
+        HtmlPage page = j.createWebClient().goTo(build.getUrl() + "deployedArtifacts/");
+        assertTrue(page.asNormalizedText().contains("a&b.txt"));
+    }
+
+    @Test
     void blankRemoteWithCleanUpFailsTheBuild(JenkinsRule j) throws Exception {
         FreeStyleProject project = j.createFreeStyleProject();
         project.getBuildersList().add(new TestBuilder() {
@@ -139,8 +164,8 @@ class ArtifactDeployerDeployTest {
                 return true;
             }
         });
-        ArtifactDeployerEntry entry = new ArtifactDeployerEntry(
-                "**/app.txt", null, null, target.toString(), flatten, false, false, false);
+        ArtifactDeployerEntry entry =
+                new ArtifactDeployerEntry("**/app.txt", null, null, target.toString(), flatten, false, false, false);
         project.getPublishersList().add(new ArtifactDeployerPublisher(List.of(entry), false));
         return j.buildAndAssertSuccess(project);
     }

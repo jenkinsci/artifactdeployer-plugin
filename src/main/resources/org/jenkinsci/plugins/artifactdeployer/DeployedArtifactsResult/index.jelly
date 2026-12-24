@@ -43,7 +43,7 @@ THE SOFTWARE.
                             <l:icon class="icon-document icon-sm"/>
                         </td>
                         <td>
-                            ${h.escape(artifact.remotePath)}
+                            ${artifact.remotePath}
                         </td>
                         <td>
                             <a href="download/artifact.${artifact.id}/">download</a>

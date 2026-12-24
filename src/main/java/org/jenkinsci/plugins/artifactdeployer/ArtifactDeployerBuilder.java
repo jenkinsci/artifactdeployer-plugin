@@ -123,9 +123,9 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         final String includes = build.getEnvironment(listener).expand(entry.getIncludes());
         final String excludes = build.getEnvironment(listener).expand(entry.getExcludes());
         final String basedir = build.getEnvironment(listener).expand(entry.getBasedir());
-        final String outputPath = build.getEnvironment(listener).expand(entry.getRemote());
+        final String outputPath = new ArtifactDeployerManager()
+                .validatedRemote(build.getEnvironment(listener).expand(entry.getRemote()), entry.isDeleteRemote());
         final boolean flatten = entry.isFlatten();
-        new ArtifactDeployerManager().validateRemote(outputPath, entry.isDeleteRemote());
 
         // Creating the remote directory
         final FilePath outputFilePath = new FilePath(workspace.getChannel(), outputPath);
