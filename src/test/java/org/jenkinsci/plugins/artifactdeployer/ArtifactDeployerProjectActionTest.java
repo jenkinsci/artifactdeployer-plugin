@@ -10,8 +10,7 @@ class ArtifactDeployerProjectActionTest {
     void metadataMethods_shouldReturnExpectedValues() {
         ArtifactDeployerProjectAction action = new ArtifactDeployerProjectAction(null);
 
-        assertEquals("package.gif", action.getIconFileName());
         assertEquals("Last Successful Deployed Artifacts", action.getDisplayName());
-        assertEquals("lastSuccessfulBuild//deployedArtifacts", action.getUrlName());
+        assertEquals("lastSuccessfulBuild/deployedArtifacts", action.getUrlName());
     }
 }

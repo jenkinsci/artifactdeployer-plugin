@@ -23,12 +23,31 @@ THE SOFTWARE.
 -->
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:t="/lib/hudson">
-    <table style="margin-top: 1em; margin-left:1em;">
-        <t:summary icon="${it.iconFileName}">
-            <div>
-                <j:set var="lastSuccessfulNumber" value="${it.lastSuccessfulNumber}"/>
-                <a href="${lastSuccessfulNumber}/deployedArtifacts/">${it.displayName}</a>
-            </div>
-        </t:summary>
-    </table>
+    <j:set var="deployedBuild" value="${it.lastSuccessfulBuildWithArtifacts}"/>
+    <j:set var="deployedRuns" value="${it.lastSuccessfulRunsWithArtifacts}"/>
+    <j:if test="${deployedBuild != null or !empty(deployedRuns)}">
+        <table style="margin-top: 1em; margin-left:1em;">
+            <t:summary icon="package.gif">
+                <j:choose>
+                    <j:when test="${deployedBuild != null}">
+                        <div>
+                            <a href="${it.urlName}/">${it.displayName}</a>
+                        </div>
+                    </j:when>
+                    <j:otherwise>
+                        <div>${it.displayName}</div>
+                    </j:otherwise>
+                </j:choose>
+                <j:if test="${!empty(deployedRuns)}">
+                    <ul>
+                        <j:forEach var="deployedRun" items="${deployedRuns}">
+                            <li>
+                                <a href="${rootURL}/${deployedRun.url}deployedArtifacts/">${deployedRun.parent.displayName}</a>
+                            </li>
+                        </j:forEach>
+                    </ul>
+                </j:if>
+            </t:summary>
+        </table>
+    </j:if>
 </j:jelly>
