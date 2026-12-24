@@ -109,12 +109,12 @@ public class ArtifactDeployerManager {
         Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
         for (Integer entryId : entryIds) {
             List<String> createdDirectories = action.getCreatedDirectories().get(entryId);
-            String remoteRoot = shortest(createdDirectories);
 
             List<ArtifactDeployerVO> files = info == null ? null : info.get(entryId);
             if (files != null) {
                 for (ArtifactDeployerVO file : files) {
-                    deleteFileAndEmptyParents(channel, file.getRemotePath(), remoteRoot);
+                    deleteFileAndEmptyParents(
+                            channel, file.getRemotePath(), remoteRoot(createdDirectories, file.getRemotePath()));
                 }
             }
 
@@ -153,14 +153,20 @@ public class ArtifactDeployerManager {
         }
     }
 
-    /** The remote location is the folder that holds all the others the deployment created, so the shortest path. */
-    private static String shortest(Collection<String> directories) {
+    /**
+     * The remote location of a file is the folder that holds all the others its deployment created, so the shortest
+     * path above the file. An entry can have several ones, when it is used twice in a build and a build variable of
+     * its remote location changed in between.
+     *
+     * @return the remote location, or {@code null} when the build did not record its folders
+     */
+    private static String remoteRoot(Collection<String> directories, String remotePath) {
         if (directories == null) {
             return null;
         }
         String shortest = null;
         for (String directory : directories) {
-            if (shortest == null || directory.length() < shortest.length()) {
+            if (isInside(directory, remotePath) && (shortest == null || directory.length() < shortest.length())) {
                 shortest = directory;
             }
         }

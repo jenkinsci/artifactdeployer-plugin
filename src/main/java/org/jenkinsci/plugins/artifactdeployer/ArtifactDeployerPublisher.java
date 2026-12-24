@@ -243,10 +243,14 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
                 deployment = basedirFilPath.act(deployerCopy);
             } catch (DeploymentFailedException failure) {
                 // Some files may already be in the remote location: keep them, to delete them with the build.
-                deployedArtifacts.put(
-                        entry.getUniqueId(), failure.getPartialResult().getFiles());
-                createdDirectories.put(
-                        entry.getUniqueId(), failure.getPartialResult().getDirectories());
+                ArtifactDeployerBuildAction.append(
+                        deployedArtifacts,
+                        entry.getUniqueId(),
+                        failure.getPartialResult().getFiles());
+                ArtifactDeployerBuildAction.append(
+                        createdDirectories,
+                        entry.getUniqueId(),
+                        failure.getPartialResult().getDirectories());
                 throw failure;
             } catch (IOException ioe) {
                 throw new ArtifactDeployerException(ioe);
@@ -255,8 +259,8 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             }
 
             List<ArtifactDeployerVO> results = deployment.getFiles();
-            deployedArtifacts.put(entry.getUniqueId(), results);
-            createdDirectories.put(entry.getUniqueId(), deployment.getDirectories());
+            ArtifactDeployerBuildAction.append(deployedArtifacts, entry.getUniqueId(), results);
+            ArtifactDeployerBuildAction.append(createdDirectories, entry.getUniqueId(), deployment.getDirectories());
             if (isFailNoFilesDeploy(results, entry)) {
                 throw new ArtifactDeployerException(
                         "Can't find any artifacts to deploy with the following configuration :"
