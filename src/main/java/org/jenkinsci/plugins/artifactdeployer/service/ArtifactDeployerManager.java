@@ -23,8 +23,10 @@
 package org.jenkinsci.plugins.artifactdeployer.service;
 
 import hudson.FilePath;
+import hudson.Util;
 import hudson.model.AbstractBuild;
 import hudson.remoting.VirtualChannel;
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -35,6 +37,7 @@ import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+import jenkins.MasterToSlaveFileCallable;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerBuildAction;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
@@ -106,12 +109,12 @@ public class ArtifactDeployerManager {
         Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
         for (Integer entryId : entryIds) {
             List<String> createdDirectories = action.getCreatedDirectories().get(entryId);
-            String remoteRoot = shortest(createdDirectories);
 
             List<ArtifactDeployerVO> files = info == null ? null : info.get(entryId);
             if (files != null) {
                 for (ArtifactDeployerVO file : files) {
-                    deleteFileAndEmptyParents(channel, file.getRemotePath(), remoteRoot);
+                    deleteFileAndEmptyParents(
+                            channel, file.getRemotePath(), remoteRoot(createdDirectories, file.getRemotePath()));
                 }
             }
 
@@ -150,14 +153,20 @@ public class ArtifactDeployerManager {
         }
     }
 
-    /** The remote location is the folder that holds all the others the deployment created, so the shortest path. */
-    private static String shortest(Collection<String> directories) {
+    /**
+     * The remote location of a file is the folder that holds all the others its deployment created, so the shortest
+     * path above the file. An entry can have several ones, when it is used twice in a build and a build variable of
+     * its remote location changed in between.
+     *
+     * @return the remote location, or {@code null} when the build did not record its folders
+     */
+    private static String remoteRoot(Collection<String> directories, String remotePath) {
         if (directories == null) {
             return null;
         }
         String shortest = null;
         for (String directory : directories) {
-            if (shortest == null || directory.length() < shortest.length()) {
+            if (isInside(directory, remotePath) && (shortest == null || directory.length() < shortest.length())) {
                 shortest = directory;
             }
         }
@@ -204,6 +213,31 @@ public class ArtifactDeployerManager {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+    }
+
+    /** Whether the basedir holds at least one file that the patterns select. */
+    public boolean hasFilesToDeploy(FilePath basedir, String includes, String excludes)
+            throws IOException, InterruptedException {
+        return basedir.act(new HasFiles(includes, excludes));
+    }
+
+    private static final class HasFiles extends MasterToSlaveFileCallable<Boolean> {
+
+        private static final long serialVersionUID = 1L;
+
+        private final String includes;
+
+        private final String excludes;
+
+        private HasFiles(String includes, String excludes) {
+            this.includes = includes;
+            this.excludes = excludes;
+        }
+
+        @Override
+        public Boolean invoke(File basedir, VirtualChannel channel) {
+            return Util.createFileSet(basedir, includes, excludes).size() > 0;
         }
     }
 
