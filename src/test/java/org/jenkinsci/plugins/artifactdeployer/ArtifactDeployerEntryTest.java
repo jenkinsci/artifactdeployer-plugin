@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import hudson.util.XStream2;
 import org.junit.jupiter.api.Test;
 
 class ArtifactDeployerEntryTest {
@@ -62,5 +63,20 @@ class ArtifactDeployerEntryTest {
         ArtifactDeployerEntry entry = new ArtifactDeployerEntry("i", "b", "e", "r", true, true, true, true);
 
         assertEquals(1919440214, entry.getUniqueId());
+    }
+    
+    @Test
+    void getUniqueId_shouldKeepIdOfOldConfiguration() {
+        String xml = "<org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerEntry>"
+                + "<includes>i</includes><basedir>b</basedir><excludes>e</excludes><remote>r</remote>"
+                + "<flatten>true</flatten><deletingRemote>true</deletingRemote><deleteRemote>true</deleteRemote>"
+                + "<deleteRemoteArtifacts>true</deleteRemoteArtifacts>"
+                + "<deleteRemoteArtifactsByScript>true</deleteRemoteArtifactsByScript>"
+                + "<failNoFilesDeploy>true</failNoFilesDeploy>"
+                + "</org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerEntry>";
+
+        ArtifactDeployerEntry entry = (ArtifactDeployerEntry) new XStream2().fromXML(xml);
+
+        assertEquals(1948070326, entry.getUniqueId());
     }
 }

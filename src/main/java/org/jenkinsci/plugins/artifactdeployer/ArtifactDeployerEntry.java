@@ -39,6 +39,10 @@ public class ArtifactDeployerEntry implements Serializable {
     private boolean flatten;
     private boolean deleteRemote;
     private boolean deleteRemoteArtifacts;
+        /** Only read from old job configurations, part of {@link #getUniqueId()}. */
+    private transient boolean deletingRemote;
+
+    private transient boolean deleteRemoteArtifactsByScript;
     /** No longer used, but old job configurations may have it and it is part of {@link #getUniqueId()}. */
     private String groovyExpression;
 
@@ -144,10 +148,10 @@ public class ArtifactDeployerEntry implements Serializable {
         result = 31 * result + (remote != null ? remote.hashCode() : 0);
         result = 31 * result + (basedir != null ? basedir.hashCode() : 0);
         result = 31 * result + (flatten ? 1 : 0);
-        result = 31 * result;
+        result = 31 * result + (deletingRemote ? 1 : 0);
         result = 31 * result + (deleteRemote ? 1 : 0);
         result = 31 * result + (deleteRemoteArtifacts ? 1 : 0);
-        result = 31 * result;
+        result = 31 * result + (deleteRemoteArtifactsByScript ? 1 : 0);
         result = 31 * result + (groovyExpression != null ? groovyExpression.hashCode() : 0);
         result = 31 * result + (failNoFilesDeploy ? 1 : 0);
         return result;
