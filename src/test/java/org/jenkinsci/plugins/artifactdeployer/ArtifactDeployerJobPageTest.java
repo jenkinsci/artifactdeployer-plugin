@@ -108,6 +108,37 @@ class ArtifactDeployerJobPageTest {
         }
     }
 
+    @Test
+    void matrixJobLinksOnlyToConfigurationsThatDeployedArtifacts(JenkinsRule j) throws Exception {
+        MatrixProject project = j.jenkins.createProject(MatrixProject.class, "mixed");
+        project.setAxes(new AxisList(new TextAxis("axis", "a", "b")));
+        // Only configuration a writes a file, so b deploys nothing.
+        project.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws IOException, InterruptedException {
+                String axis = build.getBuildVariables().get("axis");
+                if ("a".equals(axis)) {
+                    build.getWorkspace().child(axis + "/app.txt").write("content", "UTF-8");
+                }
+                return true;
+            }
+        });
+        project.getPublishersList().add(publisher("*/app.txt"));
+        MatrixBuild build = j.buildAndAssertSuccess(project);
+        assertEquals(2, build.getExactRuns().size());
+
+        ArtifactDeployerProjectAction action = new ArtifactDeployerProjectAction(project);
+        assertEquals(1, action.getLastSuccessfulRunsWithArtifacts().size());
+
+        List<HtmlAnchor> links = deployedArtifactsLinks(j, project);
+        assertEquals(1, links.size(), "only the configuration that deployed an artifact gets a link");
+        HtmlAnchor link = links.get(0);
+        assertTrue(link.getHrefAttribute().contains("axis=a"), link.getHrefAttribute());
+        assertFalse(link.getHrefAttribute().contains("axis=b"), link.getHrefAttribute());
+        assertShowsTheArtifact(link);
+    }
+
     private ArtifactDeployerPublisher publisher(String includes) {
         ArtifactDeployerEntry entry =
                 new ArtifactDeployerEntry(includes, null, null, target.toString(), false, false, false, false);
