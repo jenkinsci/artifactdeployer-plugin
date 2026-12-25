@@ -1,9 +1,7 @@
 package org.jenkinsci.plugins.artifactdeployer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -36,8 +34,6 @@ class ArtifactDeployerEntryTest {
         entry.setFlatten(true);
         entry.setDeleteRemote(true);
         entry.setDeleteRemoteArtifacts(true);
-        entry.setDeleteRemoteArtifactsByScript(true);
-        entry.setGroovyExpression("println 'x'");
         entry.setFailNoFilesDeploy(true);
 
         assertEquals("a", entry.getIncludes());
@@ -62,33 +58,9 @@ class ArtifactDeployerEntryTest {
     }
 
     @Test
-    void readObject_shouldMapLegacyDeletingRemoteFieldToDeleteRemote() throws Exception {
-        ArtifactDeployerEntry entry = new ArtifactDeployerEntry();
-        entry.setDeleteRemote(false);
+    void getUniqueId_shouldStayTheSameAsInEarlierReleases() {
+        ArtifactDeployerEntry entry = new ArtifactDeployerEntry("i", "b", "e", "r", true, true, true, true);
 
-        java.lang.reflect.Field deletingRemote = ArtifactDeployerEntry.class.getDeclaredField("deletingRemote");
-        deletingRemote.setAccessible(true);
-        deletingRemote.setBoolean(entry, true);
-
-        Object returned = entry.readObject();
-
-        assertSame(entry, returned);
-        assertTrue(entry.isDeleteRemote());
-    }
-
-    @Test
-    void readObject_shouldKeepDeleteRemoteWhenLegacyFieldFalse() throws Exception {
-        ArtifactDeployerEntry entry = new ArtifactDeployerEntry();
-        entry.setDeleteRemote(true);
-
-        java.lang.reflect.Field deletingRemote = ArtifactDeployerEntry.class.getDeclaredField("deletingRemote");
-        deletingRemote.setAccessible(true);
-        deletingRemote.setBoolean(entry, false);
-
-        entry.readObject();
-
-        assertTrue(entry.isDeleteRemote());
-        entry.setDeleteRemote(false);
-        assertFalse(entry.isDeleteRemote());
+        assertEquals(1919440214, entry.getUniqueId());
     }
 }
