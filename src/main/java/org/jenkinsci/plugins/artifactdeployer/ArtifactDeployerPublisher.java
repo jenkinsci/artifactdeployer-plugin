@@ -38,6 +38,7 @@ import hudson.util.FormValidation;
 import java.io.IOException;
 import java.io.Serializable;
 import java.util.*;
+import java.util.concurrent.locks.Lock;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
@@ -116,6 +117,16 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
     private boolean _perform(
             hudson.model.AbstractBuild<?, ?> build, hudson.Launcher launcher, hudson.model.BuildListener listener)
             throws java.lang.InterruptedException, java.io.IOException {
+        Lock lock = ArtifactDeployerManager.deploymentLock(build);
+        lock.lockInterruptibly();
+        try {
+            return deployAndRecord(build, listener);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private boolean deployAndRecord(AbstractBuild<?, ?> build, BuildListener listener) {
 
         if (isPerformDeployment(build)) {
 

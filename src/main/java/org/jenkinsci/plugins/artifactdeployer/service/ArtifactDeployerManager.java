@@ -25,6 +25,7 @@ package org.jenkinsci.plugins.artifactdeployer.service;
 import hudson.FilePath;
 import hudson.Util;
 import hudson.model.AbstractBuild;
+import hudson.model.AbstractProject;
 import hudson.remoting.VirtualChannel;
 import java.io.File;
 import java.io.IOException;
@@ -36,6 +37,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -50,6 +55,24 @@ import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
 public class ArtifactDeployerManager {
 
     private static final Logger LOGGER = Logger.getLogger(ArtifactDeployerManager.class.getName());
+
+    private static final Map<AbstractProject<?, ?>, ReadWriteLock> LOCKS =
+            new WeakHashMap<AbstractProject<?, ?>, ReadWriteLock>();
+
+    /**
+     * The lock to hold from before a build copies its files until it has recorded them. Until then the deletion of an
+     * older build can't know that they belong to a later one, so it waits. Jenkins discards the old builds in the
+     * background, also while the next build is running. The builds of a job can still deploy at the same time.
+     */
+    public static Lock deploymentLock(AbstractBuild<?, ?> build) {
+        return lockOf(build).readLock();
+    }
+
+    private static ReadWriteLock lockOf(AbstractBuild<?, ?> build) {
+        synchronized (LOCKS) {
+            return LOCKS.computeIfAbsent(build.getProject(), project -> new ReentrantReadWriteLock());
+        }
+    }
 
     public static FilePath requireWorkspace(FilePath workspace) {
         if (workspace == null) {
@@ -97,7 +120,8 @@ public class ArtifactDeployerManager {
      * is not ours. When the build did not record its folders (builds saved by older versions), the remote location is
      * unknown, so only the folder that held each file is considered.
      *
-     * <p>What a later build of the job deployed to the same path belongs to that build, so it is kept.
+     * <p>What a later build of the job deployed to the same path belongs to that build, so it is kept. When one is
+     * deploying right now, this waits until it has recorded its files.
      *
      * @param build        the build that is being deleted
      * @param action       what the build recorded about its deployments
@@ -105,13 +129,29 @@ public class ArtifactDeployerManager {
      */
     public void deleteDeployedEntries(
             AbstractBuild<?, ?> build, ArtifactDeployerBuildAction action, Collection<Integer> entryIds) {
+        if (entryIds.isEmpty()) {
+            return;
+        }
         FilePath workspace = build.getWorkspace();
         if (workspace == null) {
             return;
         }
-        VirtualChannel channel = workspace.getChannel();
+        Lock lock = lockOf(build).writeLock();
+        lock.lock();
+        try {
+            deleteDeployedEntries(build, action, entryIds, workspace.getChannel());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void deleteDeployedEntries(
+            AbstractBuild<?, ?> build,
+            ArtifactDeployerBuildAction action,
+            Collection<Integer> entryIds,
+            VirtualChannel channel) {
         Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
-        Set<String> kept = entryIds.isEmpty() ? Set.of() : remotePathsOfLaterBuilds(build);
+        Set<String> kept = remotePathsOfLaterBuilds(build);
         for (Integer entryId : entryIds) {
             List<String> createdDirectories = action.getCreatedDirectories().get(entryId);
 
