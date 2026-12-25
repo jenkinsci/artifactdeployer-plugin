@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ArtifactDeployerManagerTest {
 
@@ -96,5 +98,69 @@ class ArtifactDeployerManagerTest {
                 new String[] {"/nfs/build/deploy/1", "C:\\deploy\\1", "D:/deploy", "\\\\server\\share\\deploy"}) {
             manager.validateRemote(absolute, true);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                // Unix
+                "/",
+                "//",
+                "/.",
+                "/..",
+                "/deploy/..",
+                "/deploy/../",
+                "/deploy/./1/../..",
+                "/deploy/../../..",
+                // Windows drive
+                "C:\\",
+                "c:/",
+                "C:\\.",
+                "C:\\deploy\\..",
+                "C:\\deploy/1\\../..",
+                "/C:/",
+                "C:\\...",
+                // UNC share
+                "\\\\server",
+                "\\\\server\\share",
+                "\\\\server\\share\\",
+                "\\\\server\\share\\deploy\\..",
+                "\\\\server\\share\\..\\..",
+                "//server/share"
+            })
+    void validateRemote_whenRootWithCleanUp_shouldThrow(String root) {
+        ArtifactDeployerManager manager = new ArtifactDeployerManager();
+
+        ArtifactDeployerException exception =
+                assertThrows(ArtifactDeployerException.class, () -> manager.validateRemote(root, true));
+
+        assertEquals(
+                String.format(
+                        "The Remote File Location '%s' is the root of a file system. "
+                                + "Use a directory below it when 'Clean-up remote directory before deployment' is enabled.",
+                        root),
+                exception.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "/deploy",
+                "/deploy/../other",
+                "/../deploy",
+                "/.deploy",
+                "C:\\deploy",
+                "C:\\deploy\\..\\other",
+                "\\\\server\\share\\deploy",
+                "\\\\server\\share\\..\\deploy"
+            })
+    void validateRemote_whenBelowRootWithCleanUp_shouldPass(String remote) {
+        assertEquals(remote, new ArtifactDeployerManager().validatedRemote(remote, true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "C:\\", "\\\\server\\share"})
+    void validateRemote_whenRootWithoutCleanUp_shouldPass(String root) {
+        assertEquals(root, new ArtifactDeployerManager().validatedRemote(root, false));
     }
 }

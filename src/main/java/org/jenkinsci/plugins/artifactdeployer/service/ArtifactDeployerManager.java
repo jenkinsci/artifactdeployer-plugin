@@ -29,6 +29,7 @@ import hudson.remoting.VirtualChannel;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -62,7 +63,8 @@ public class ArtifactDeployerManager {
     /**
      * Rejects remote locations that would deploy to, or clean up, an unintended directory.
      * A blank location resolves to the agent's working directory, so it is always refused.
-     * A relative location is refused when the remote directory is cleaned up before deployment.
+     * A relative location, or the root of a file system, is refused when the remote directory is cleaned up before
+     * deployment.
      *
      * @param outputPath   the remote location, after build variables are expanded
      * @param deleteRemote whether the remote directory is cleaned up before deployment
@@ -84,7 +86,40 @@ public class ArtifactDeployerManager {
                             + "Use an absolute path when 'Clean-up remote directory before deployment' is enabled.",
                     outputPath));
         }
+        if (deleteRemote && isFileSystemRoot(outputPath)) {
+            throw new ArtifactDeployerException(String.format(
+                    "The Remote File Location '%s' is the root of a file system. "
+                            + "Use a directory below it when 'Clean-up remote directory before deployment' is enabled.",
+                    outputPath));
+        }
         return outputPath;
+    }
+
+    /**
+     * Whether an absolute path resolves to a Unix root, a Windows drive or a UNC share. Only the text is checked, with
+     * the rules of both systems, because the agent can run on another one than the controller.
+     */
+    private static boolean isFileSystemRoot(String path) {
+        String[] names = Arrays.stream(path.split("[/\\\\]"))
+                .filter(name -> !name.isEmpty())
+                .toArray(String[]::new);
+        int rootNames = 0;
+        if (names.length > 0 && names[0].matches("[A-Za-z]:")) {
+            rootNames = 1;
+        } else if (path.matches("[/\\\\]{2}.*")) {
+            // The server and the share.
+            rootNames = 2;
+        }
+        int depth = 0;
+        for (int i = rootNames; i < names.length; i++) {
+            if (names[i].equals("..")) {
+                depth = Math.max(0, depth - 1);
+            } else if (!names[i].matches("[. ]+")) {
+                // Windows ignores a name made of dots and spaces only.
+                depth++;
+            }
+        }
+        return depth == 0;
     }
 
     /**
