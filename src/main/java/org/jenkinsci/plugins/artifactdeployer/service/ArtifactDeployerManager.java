@@ -34,6 +34,7 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -48,6 +49,9 @@ import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
 public class ArtifactDeployerManager {
 
     private static final Logger LOGGER = Logger.getLogger(ArtifactDeployerManager.class.getName());
+
+    /** How many remote paths are listed when they could not be deleted, so that the log stays readable. */
+    private static final int MAX_LISTED_PATHS = 20;
 
     public static FilePath requireWorkspace(FilePath workspace) {
         if (workspace == null) {
@@ -103,6 +107,7 @@ public class ArtifactDeployerManager {
             AbstractBuild<?, ?> build, ArtifactDeployerBuildAction action, Collection<Integer> entryIds) {
         FilePath workspace = build.getWorkspace();
         if (workspace == null) {
+            warnArtifactsLeft(build, action, entryIds);
             return;
         }
         VirtualChannel channel = workspace.getChannel();
@@ -123,6 +128,48 @@ public class ArtifactDeployerManager {
                 deleteEmptyDirectories(channel, createdDirectories);
             }
         }
+    }
+
+    /**
+     * The remote paths are only reachable through the node that ran the build. Without its workspace, for instance when
+     * that node no longer exists or is offline, nothing is deleted: the same path may mean something else on another
+     * node. The paths are logged so that they can be removed by hand.
+     */
+    private static void warnArtifactsLeft(
+            AbstractBuild<?, ?> build, ArtifactDeployerBuildAction action, Collection<Integer> entryIds) {
+        Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
+        Set<String> remotePaths = new LinkedHashSet<String>();
+        for (Integer entryId : entryIds) {
+            List<ArtifactDeployerVO> files = info == null ? null : info.get(entryId);
+            if (files != null) {
+                for (ArtifactDeployerVO file : files) {
+                    if (file.getRemotePath() != null) {
+                        remotePaths.add(file.getRemotePath());
+                    }
+                }
+            }
+            List<String> createdDirectories = action.getCreatedDirectories().get(entryId);
+            if (createdDirectories != null) {
+                remotePaths.addAll(createdDirectories);
+            }
+        }
+        if (remotePaths.isEmpty()) {
+            return;
+        }
+        StringBuilder message = new StringBuilder(String.format(
+                "Can't delete the remote artifacts of %s because its workspace is unavailable, for instance because "
+                        + "the node that ran it no longer exists or is offline. %d remote path(s) were left:",
+                build.getFullDisplayName(), remotePaths.size()));
+        int listed = 0;
+        for (String remotePath : remotePaths) {
+            if (listed == MAX_LISTED_PATHS) {
+                message.append(String.format("%n  ... and %d more", remotePaths.size() - listed));
+                break;
+            }
+            message.append(String.format("%n  %s", remotePath));
+            listed++;
+        }
+        LOGGER.log(Level.WARNING, message.toString());
     }
 
     private void deleteFileAndEmptyParents(VirtualChannel channel, String remotePath, String remoteRoot) {
