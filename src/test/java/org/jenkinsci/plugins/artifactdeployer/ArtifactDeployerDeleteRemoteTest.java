@@ -196,6 +196,23 @@ class ArtifactDeployerDeleteRemoteTest {
         assertTrue(warning.contains("... and 80 more"), "the warning says how many are not listed: " + warning);
     }
 
+    @Test
+    void deletingTheBuildAfterItsAgentWasRemovedWarnsNothingWhenNoRemotePathWasRecorded(JenkinsRule j)
+            throws Exception {
+        Path remote = base.resolve("deploy");
+        FreeStyleBuild build = deploy(j, remote, false, true);
+        ArtifactDeployerBuildAction action = build.getAction(ArtifactDeployerBuildAction.class);
+        Integer entryId = action.getPublisherEntriesToDelete().iterator().next();
+        action.getDeployedArtifactsInfo().put(entryId, new ArrayList<ArtifactDeployerVO>());
+        action.getCreatedDirectories().remove(entryId);
+        j.jenkins.removeNode(build.getBuiltOn());
+        assertNull(build.getWorkspace(), "the workspace of a build whose agent was removed is unknown");
+
+        List<String> warnings = deleteAndRecordWarnings(build);
+
+        assertTrue(warnings.isEmpty(), "nothing was recorded, so nothing is reported as left: " + warnings);
+    }
+
     /** Deletes the build and returns the warnings logged by the deletion. */
     private static List<String> deleteAndRecordWarnings(FreeStyleBuild build) throws IOException {
         Logger logger = Logger.getLogger(ArtifactDeployerManager.class.getName());
