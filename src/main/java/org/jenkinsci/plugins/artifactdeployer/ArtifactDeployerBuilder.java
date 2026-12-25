@@ -25,7 +25,6 @@ package org.jenkinsci.plugins.artifactdeployer;
 import hudson.Extension;
 import hudson.FilePath;
 import hudson.Launcher;
-import hudson.RelativePath;
 import hudson.model.*;
 import hudson.model.listeners.RunListener;
 import hudson.tasks.BuildStepDescriptor;
@@ -275,7 +274,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         public FormValidation doCheckIncludes(
                 @AncestorInPath AbstractProject project,
                 @QueryParameter String value,
-                @RelativePath("..") @QueryParameter String basedir)
+                @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
 
@@ -291,7 +290,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         public FormValidation doCheckExcludes(
                 @AncestorInPath AbstractProject project,
                 @QueryParameter String value,
-                @RelativePath("..") @QueryParameter String basedir)
+                @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
 
