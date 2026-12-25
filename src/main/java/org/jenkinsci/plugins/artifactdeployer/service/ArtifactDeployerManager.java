@@ -107,8 +107,9 @@ public class ArtifactDeployerManager {
         if (names.length > 0 && names[0].matches("[A-Za-z]:")) {
             rootNames = 1;
         } else if (path.matches("[/\\\\]{2}.*")) {
-            // The server and the share.
-            rootNames = 2;
+            // The server and the share, which follow \\?\UNC in an extended path. In \\?\C:, the drive is the share.
+            boolean extendedUnc = names.length > 1 && names[0].matches("[?.]") && names[1].equalsIgnoreCase("UNC");
+            rootNames = extendedUnc ? 4 : 2;
         }
         int depth = 0;
         for (int i = rootNames; i < names.length; i++) {
@@ -120,6 +121,34 @@ public class ArtifactDeployerManager {
             }
         }
         return depth == 0;
+    }
+
+    /** Deletes the contents of the remote directory, unless it is a link to the root of a file system. */
+    public void cleanUp(FilePath remote) throws IOException, InterruptedException {
+        checkNotLinkToRoot(remote);
+        remote.deleteContents();
+    }
+
+    /** {@link #validatedRemote} only sees the text of the path, so links are followed here, where the directory is. */
+    void checkNotLinkToRoot(FilePath remote) throws IOException, InterruptedException {
+        String realPath = remote.act(new RealPath());
+        if (isFileSystemRoot(realPath)) {
+            throw new ArtifactDeployerException(String.format(
+                    "The Remote File Location '%s' leads to '%s', the root of a file system. "
+                            + "Use a directory below it when 'Clean-up remote directory before deployment' is enabled.",
+                    remote.getRemote(), realPath));
+        }
+    }
+
+    /** The path of a directory once its symbolic links and Windows junctions are followed. */
+    static final class RealPath extends MasterToSlaveFileCallable<String> {
+
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String invoke(File directory, VirtualChannel channel) throws IOException {
+            return directory.toPath().toRealPath().toString();
+        }
     }
 
     /**
