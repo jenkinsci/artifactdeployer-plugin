@@ -31,9 +31,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -95,6 +97,8 @@ public class ArtifactDeployerManager {
      * is not ours. When the build did not record its folders (builds saved by older versions), the remote location is
      * unknown, so only the folder that held each file is considered.
      *
+     * <p>What a later build of the job deployed to the same path belongs to that build, so it is kept.
+     *
      * @param build        the build that is being deleted
      * @param action       what the build recorded about its deployments
      * @param entryIds     the entries whose deployment has to be deleted
@@ -107,25 +111,57 @@ public class ArtifactDeployerManager {
         }
         VirtualChannel channel = workspace.getChannel();
         Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
+        Set<String> kept = entryIds.isEmpty() ? Set.of() : remotePathsOfLaterBuilds(build);
         for (Integer entryId : entryIds) {
             List<String> createdDirectories = action.getCreatedDirectories().get(entryId);
 
             List<ArtifactDeployerVO> files = info == null ? null : info.get(entryId);
             if (files != null) {
                 for (ArtifactDeployerVO file : files) {
-                    deleteFileAndEmptyParents(
-                            channel, file.getRemotePath(), remoteRoot(createdDirectories, file.getRemotePath()));
+                    if (!kept.contains(file.getRemotePath())) {
+                        deleteFileAndEmptyParents(
+                                channel,
+                                file.getRemotePath(),
+                                remoteRoot(createdDirectories, file.getRemotePath()),
+                                kept);
+                    }
                 }
             }
 
             // Last, because a directory is only deleted when it is empty.
             if (createdDirectories != null) {
-                deleteEmptyDirectories(channel, createdDirectories);
+                List<String> directories = new ArrayList<String>(createdDirectories);
+                directories.removeAll(kept);
+                deleteEmptyDirectories(channel, directories);
             }
         }
     }
 
-    private void deleteFileAndEmptyParents(VirtualChannel channel, String remotePath, String remoteRoot) {
+    /** The files and folders that the later builds of the job deployed, as they recorded them. */
+    private static Set<String> remotePathsOfLaterBuilds(AbstractBuild<?, ?> build) {
+        Set<String> remotePaths = new HashSet<String>();
+        for (AbstractBuild<?, ?> later = build.getNextBuild(); later != null; later = later.getNextBuild()) {
+            ArtifactDeployerBuildAction action = later.getAction(ArtifactDeployerBuildAction.class);
+            if (action == null) {
+                continue;
+            }
+            Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
+            if (info != null) {
+                for (List<ArtifactDeployerVO> files : info.values()) {
+                    for (ArtifactDeployerVO file : files) {
+                        remotePaths.add(file.getRemotePath());
+                    }
+                }
+            }
+            for (List<String> directories : action.getCreatedDirectories().values()) {
+                remotePaths.addAll(directories);
+            }
+        }
+        return remotePaths;
+    }
+
+    private void deleteFileAndEmptyParents(
+            VirtualChannel channel, String remotePath, String remoteRoot, Set<String> kept) {
         FilePath file = new FilePath(channel, remotePath);
         try {
             if (file.exists()) {
@@ -134,12 +170,16 @@ public class ArtifactDeployerManager {
             FilePath parent = file.getParent();
             if (remoteRoot == null) {
                 // The remote location is unknown, so the immediate folder is the only one known to be ours.
-                if (parent != null && parent.exists() && parent.list().isEmpty()) {
+                if (parent != null
+                        && !kept.contains(parent.getRemote())
+                        && parent.exists()
+                        && parent.list().isEmpty()) {
                     parent.delete();
                 }
                 return;
             }
             while (parent != null
+                    && !kept.contains(parent.getRemote())
                     && isInside(remoteRoot, parent.getRemote())
                     && parent.list().isEmpty()) {
                 parent.delete();
