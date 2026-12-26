@@ -51,7 +51,10 @@ class ArtifactDeployerDeployTest {
 
         JenkinsRule.WebClient wc = j.createWebClient();
         HtmlPage page = wc.goTo(build.getUrl() + "deployedArtifacts/");
-        HtmlAnchor download = page.getAnchorByText("download");
+
+        HtmlAnchor download = page.getAnchorByText("hello.sh");
+        assertNotNull(download, "Artifact filename should be a download link");
+
         Page file = download.click();
 
         assertEquals(200, file.getWebResponse().getStatusCode());

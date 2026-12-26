@@ -27,29 +27,68 @@ THE SOFTWARE.
         <j:if test="${it.owner != null}">
             <st:include it="${it.owner}" page="sidepanel.jelly"/>
         </j:if>
+
         <l:main-panel>
             <h1>
-                <l:icon class="icon-package icon-xlg" />
+                <l:icon class="icon-package icon-xlg"/>
                 ${%Deployed Artifacts}
                 <j:if test="${it.owner != null}">
                     #${it.owner.number}
                 </j:if>
             </h1>
+
             <j:set var="latestDeployedArtifacts" value="${it.allArtifacts}"/>
-            <table class="fileList">
-                <j:forEach var="artifact" items="${latestDeployedArtifacts}">
+
+            <table class="jenkins-table">
+                <thead>
                     <tr>
-                        <td>
-                            <l:icon class="icon-document icon-sm"/>
-                        </td>
-                        <td>
-                            ${artifact.remotePath}
-                        </td>
-                        <td>
-                            <a href="download/artifact.${artifact.id}/">download</a>
-                        </td>
+                        <th>${%File name}</th>
+                        <th>${%Remote path}</th>
+                        <th>${%Size}</th>
+                        <th>${%Last modified}</th>
                     </tr>
-                </j:forEach>
+                </thead>
+
+                <tbody>
+                    <j:forEach var="artifact" items="${latestDeployedArtifacts}">
+                        <j:set var="metadata" value="${it.getArtifactMetadata(artifact)}"/>
+
+                        <tr>
+                            <td>
+                                <l:icon class="icon-document icon-sm"/>
+                                <a href="download/artifact.${artifact.id}/">
+                                    ${artifact.fileName}
+                                </a>
+                            </td>
+
+                            <td>
+                                ${artifact.remotePath}
+                            </td>
+
+                            <td>
+                                <j:choose>
+                                    <j:when test="${metadata.available}">
+                                        ${metadata.formattedSize}
+                                    </j:when>
+                                    <j:otherwise>
+                                        ${%Unavailable}
+                                    </j:otherwise>
+                                </j:choose>
+                            </td>
+
+                            <td>
+                                <j:choose>
+                                    <j:when test="${metadata.available}">
+                                        ${metadata.lastModified}
+                                    </j:when>
+                                    <j:otherwise>
+                                        ${%Unavailable}
+                                    </j:otherwise>
+                                </j:choose>
+                            </td>
+                        </tr>
+                    </j:forEach>
+                </tbody>
             </table>
         </l:main-panel>
     </l:layout>
