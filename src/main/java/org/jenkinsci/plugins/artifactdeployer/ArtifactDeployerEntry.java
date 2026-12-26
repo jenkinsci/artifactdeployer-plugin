@@ -22,6 +22,7 @@
  */
 package org.jenkinsci.plugins.artifactdeployer;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.io.Serializable;
 import org.kohsuke.stapler.DataBoundConstructor;
 
@@ -31,6 +32,10 @@ import org.kohsuke.stapler.DataBoundConstructor;
 public class ArtifactDeployerEntry implements Serializable {
 
     static final long serialVersionUID = 1L;
+    
+    /** Written to job configurations by 0.3, declared so that they do not show up as old data. */
+    @SuppressFBWarnings("UUF_UNUSED_FIELD")
+    private transient String id;
 
     private String includes;
     private String basedir;
@@ -39,7 +44,7 @@ public class ArtifactDeployerEntry implements Serializable {
     private boolean flatten;
     private boolean deleteRemote;
     private boolean deleteRemoteArtifacts;
-        /** Only read from old job configurations, part of {@link #getUniqueId()}. */
+    /** Only read from old job configurations, part of {@link #getUniqueId()}. */
     private transient boolean deletingRemote;
 
     private transient boolean deleteRemoteArtifactsByScript;
