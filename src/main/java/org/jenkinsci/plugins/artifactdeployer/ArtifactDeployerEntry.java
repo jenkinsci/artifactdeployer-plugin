@@ -22,6 +22,7 @@
  */
 package org.jenkinsci.plugins.artifactdeployer;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.io.Serializable;
 import org.kohsuke.stapler.DataBoundConstructor;
 
@@ -31,14 +32,10 @@ import org.kohsuke.stapler.DataBoundConstructor;
 public class ArtifactDeployerEntry implements Serializable {
 
     static final long serialVersionUID = 1L;
-
-    @Deprecated
-    @SuppressWarnings("unused")
+    
+    /** Written to job configurations by 0.3, declared so that they do not show up as old data. */
+    @SuppressFBWarnings("UUF_UNUSED_FIELD")
     private transient String id;
-
-    @Deprecated
-    @SuppressWarnings("unused")
-    private transient boolean deletingRemote;
 
     private String includes;
     private String basedir;
@@ -47,8 +44,13 @@ public class ArtifactDeployerEntry implements Serializable {
     private boolean flatten;
     private boolean deleteRemote;
     private boolean deleteRemoteArtifacts;
-    private transient boolean deleteRemoteArtifactsByScript = false;
+    /** Only read from old job configurations, part of {@link #getUniqueId()}. */
+    private transient boolean deletingRemote;
+
+    private transient boolean deleteRemoteArtifactsByScript;
+    /** No longer used, but old job configurations may have it and it is part of {@link #getUniqueId()}. */
     private String groovyExpression;
+
     private boolean failNoFilesDeploy;
 
     public ArtifactDeployerEntry() {}
@@ -98,12 +100,6 @@ public class ArtifactDeployerEntry implements Serializable {
         return flatten;
     }
 
-    @SuppressWarnings({"unused", "deprecation"})
-    @Deprecated
-    public String getId() {
-        return id;
-    }
-
     @SuppressWarnings("unused")
     public boolean isDeleteRemote() {
         return deleteRemote;
@@ -147,24 +143,8 @@ public class ArtifactDeployerEntry implements Serializable {
         this.deleteRemoteArtifacts = deleteRemoteArtifacts;
     }
 
-    public void setDeleteRemoteArtifactsByScript(boolean deleteRemoteArtifactsByScript) {
-        this.deleteRemoteArtifactsByScript = deleteRemoteArtifactsByScript;
-    }
-
-    public void setGroovyExpression(String groovyExpression) {
-        this.groovyExpression = groovyExpression;
-    }
-
     public void setFailNoFilesDeploy(boolean failNoFilesDeploy) {
         this.failNoFilesDeploy = failNoFilesDeploy;
-    }
-
-    @SuppressWarnings({"unused", "deprecation"})
-    public Object readObject() {
-        if (this.deletingRemote) {
-            this.deleteRemote = true;
-        }
-        return this;
     }
 
     public int getUniqueId() {

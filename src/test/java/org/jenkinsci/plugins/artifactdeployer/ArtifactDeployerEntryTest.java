@@ -1,11 +1,10 @@
 package org.jenkinsci.plugins.artifactdeployer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import hudson.util.XStream2;
 import org.junit.jupiter.api.Test;
 
 class ArtifactDeployerEntryTest {
@@ -36,8 +35,6 @@ class ArtifactDeployerEntryTest {
         entry.setFlatten(true);
         entry.setDeleteRemote(true);
         entry.setDeleteRemoteArtifacts(true);
-        entry.setDeleteRemoteArtifactsByScript(true);
-        entry.setGroovyExpression("println 'x'");
         entry.setFailNoFilesDeploy(true);
 
         assertEquals("a", entry.getIncludes());
@@ -62,33 +59,24 @@ class ArtifactDeployerEntryTest {
     }
 
     @Test
-    void readObject_shouldMapLegacyDeletingRemoteFieldToDeleteRemote() throws Exception {
-        ArtifactDeployerEntry entry = new ArtifactDeployerEntry();
-        entry.setDeleteRemote(false);
+    void getUniqueId_shouldStayTheSameAsInEarlierReleases() {
+        ArtifactDeployerEntry entry = new ArtifactDeployerEntry("i", "b", "e", "r", true, true, true, true);
 
-        java.lang.reflect.Field deletingRemote = ArtifactDeployerEntry.class.getDeclaredField("deletingRemote");
-        deletingRemote.setAccessible(true);
-        deletingRemote.setBoolean(entry, true);
-
-        Object returned = entry.readObject();
-
-        assertSame(entry, returned);
-        assertTrue(entry.isDeleteRemote());
+        assertEquals(1919440214, entry.getUniqueId());
     }
-
+    
     @Test
-    void readObject_shouldKeepDeleteRemoteWhenLegacyFieldFalse() throws Exception {
-        ArtifactDeployerEntry entry = new ArtifactDeployerEntry();
-        entry.setDeleteRemote(true);
+    void getUniqueId_shouldKeepIdOfOldConfiguration() {
+        String xml = "<org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerEntry>"
+                + "<includes>i</includes><basedir>b</basedir><excludes>e</excludes><remote>r</remote>"
+                + "<flatten>true</flatten><deletingRemote>true</deletingRemote><deleteRemote>true</deleteRemote>"
+                + "<deleteRemoteArtifacts>true</deleteRemoteArtifacts>"
+                + "<deleteRemoteArtifactsByScript>true</deleteRemoteArtifactsByScript>"
+                + "<failNoFilesDeploy>true</failNoFilesDeploy>"
+                + "</org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerEntry>";
 
-        java.lang.reflect.Field deletingRemote = ArtifactDeployerEntry.class.getDeclaredField("deletingRemote");
-        deletingRemote.setAccessible(true);
-        deletingRemote.setBoolean(entry, false);
+        ArtifactDeployerEntry entry = (ArtifactDeployerEntry) new XStream2().fromXML(xml);
 
-        entry.readObject();
-
-        assertTrue(entry.isDeleteRemote());
-        entry.setDeleteRemote(false);
-        assertFalse(entry.isDeleteRemote());
+        assertEquals(1948070326, entry.getUniqueId());
     }
 }
