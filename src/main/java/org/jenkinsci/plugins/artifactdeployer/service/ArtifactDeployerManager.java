@@ -63,6 +63,8 @@ public class ArtifactDeployerManager {
      * The lock to hold from before a build copies its files until it has recorded them. Until then the deletion of an
      * older build can't know that they belong to a later one, so it waits. Jenkins discards the old builds in the
      * background, also while the next build is running. The builds of a job can still deploy at the same time.
+     *
+     * <p>The lock is per job. It does not cover another job that deploys to the same remote location.
      */
     public static Lock deploymentLock(AbstractBuild<?, ?> build) {
         return lockOf(build).readLock();
