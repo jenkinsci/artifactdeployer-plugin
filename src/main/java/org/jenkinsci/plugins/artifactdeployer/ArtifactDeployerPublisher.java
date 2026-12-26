@@ -37,11 +37,8 @@ import hudson.util.FormValidation;
 import java.io.IOException;
 import java.io.Serializable;
 import java.util.*;
-import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
-import org.jenkinsci.plugins.artifactdeployer.service.DeploymentFailedException;
-import org.jenkinsci.plugins.artifactdeployer.service.DeploymentResult;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.QueryParameter;
@@ -174,123 +171,21 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
 
         int numberOfCurrentDeployedArtifacts = currentNbDeployedArtifacts;
         for (final ArtifactDeployerEntry entry : entries) {
-
-            final String includes;
-            final String excludes;
-            final String basedir;
-            final String outputPath;
             try {
-                includes = build.getEnvironment(listener).expand(entry.getIncludes());
-                excludes = build.getEnvironment(listener).expand(entry.getExcludes());
-                basedir = build.getEnvironment(listener).expand(entry.getBasedir());
-                outputPath = new ArtifactDeployerManager()
-                        .validatedRemote(
-                                build.getEnvironment(listener).expand(entry.getRemote()), entry.isDeleteRemote());
-            } catch (IOException ioe) {
-                throw new ArtifactDeployerException(ioe);
-            } catch (InterruptedException ie) {
-                throw new ArtifactDeployerException(ie);
-            }
-
-            final boolean flatten = entry.isFlatten();
-
-            // Before cleaning up: a deployment that cannot succeed must leave the earlier one in place.
-            ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
-            FilePath basedirFilPath = deployerManager.getBasedirFilePath(workspace, basedir);
-            if (entry.isDeleteRemote() && entry.isFailNoFilesDeploy()) {
-                try {
-                    if (!deployerManager.hasFilesToDeploy(basedirFilPath, includes, excludes)) {
-                        throw new ArtifactDeployerException(
-                                "Can't find any artifacts to deploy with the following configuration :"
-                                        + printConfiguration(
-                                                includes, excludes, basedirFilPath.getRemote(), outputPath));
-                    }
-                } catch (IOException ioe) {
-                    throw new ArtifactDeployerException(ioe);
-                } catch (InterruptedException ie) {
-                    throw new ArtifactDeployerException(ie);
-                }
-            }
-
-            // Creating the remote directory
-            final FilePath outputFilePath = new FilePath(workspace.getChannel(), outputPath);
-            try {
-                outputFilePath.mkdirs();
-            } catch (IOException ioe) {
-                throw new ArtifactDeployerException(String.format("Can't create the directory '%s'", outputPath), ioe);
-            } catch (InterruptedException ie) {
-                throw new ArtifactDeployerException(String.format("Can't create the directory '%s'", outputPath), ie);
-            }
-
-            // Deleting files to remote directory if necessary
-            boolean deletedPreviously = entry.isDeleteRemote();
-            if (deletedPreviously) {
-                try {
-                    outputFilePath.deleteContents();
-                } catch (IOException ioe) {
-                    throw new ArtifactDeployerException(
-                            String.format("Can't delete contents of '%s'", outputPath), ioe);
-                } catch (InterruptedException ie) {
-                    throw new ArtifactDeployerException(String.format("Can't delete contents of '%s'", outputPath), ie);
-                }
-            }
-
-            ArtifactDeployerCopy deployerCopy = new ArtifactDeployerCopy(
-                    listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
-            DeploymentResult deployment;
-            try {
-                deployment = basedirFilPath.act(deployerCopy);
-            } catch (DeploymentFailedException failure) {
-                // Some files may already be in the remote location: keep them, to delete them with the build.
-                ArtifactDeployerBuildAction.append(
+                numberOfCurrentDeployedArtifacts += ArtifactDeployerSupport.deploy(
+                        build,
+                        listener,
+                        workspace,
+                        entry,
+                        numberOfCurrentDeployedArtifacts,
                         deployedArtifacts,
-                        entry.getUniqueId(),
-                        failure.getPartialResult().getFiles());
-                ArtifactDeployerBuildAction.append(
-                        createdDirectories,
-                        entry.getUniqueId(),
-                        failure.getPartialResult().getDirectories());
-                throw failure;
+                        createdDirectories);
             } catch (IOException ioe) {
                 throw new ArtifactDeployerException(ioe);
             } catch (InterruptedException ie) {
                 throw new ArtifactDeployerException(ie);
             }
-
-            List<ArtifactDeployerVO> results = deployment.getFiles();
-            ArtifactDeployerBuildAction.append(deployedArtifacts, entry.getUniqueId(), results);
-            ArtifactDeployerBuildAction.append(createdDirectories, entry.getUniqueId(), deployment.getDirectories());
-            if (isFailNoFilesDeploy(results, entry)) {
-                throw new ArtifactDeployerException(
-                        "Can't find any artifacts to deploy with the following configuration :"
-                                + printConfiguration(includes, excludes, basedirFilPath.getRemote(), outputPath));
-            }
-
-            numberOfCurrentDeployedArtifacts += results.size();
         }
-    }
-
-    private boolean isFailNoFilesDeploy(List<ArtifactDeployerVO> results, ArtifactDeployerEntry entry) {
-        return ((results == null || results.size() == 0) && entry.isFailNoFilesDeploy());
-    }
-
-    private String printConfiguration(String includes, String excludes, String basedir, String outputPath) {
-        StringBuffer sb = new StringBuffer();
-
-        if (includes != null) {
-            sb.append(",includes:").append(includes);
-        }
-        if (excludes != null) {
-            sb.append(",excludes:").append(excludes);
-        }
-
-        sb.append(",basedir:").append(basedir);
-        sb.append(",outPath:").append(outputPath);
-        sb.append("]");
-
-        sb = sb.replace(0, 1, "[");
-
-        return sb.toString();
     }
 
     @SuppressWarnings("unused")
@@ -376,38 +271,18 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
 
         @POST
         public FormValidation doCheckIncludes(
-                @AncestorInPath AbstractProject project,
-                @QueryParameter String value,
-                @QueryParameter String basedir)
+                @AncestorInPath AbstractProject project, @QueryParameter String value, @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
-
-            FilePath workspace = project.getSomeWorkspace();
-            if (workspace != null && basedir != null && !basedir.trim().isEmpty()) {
-                workspace = workspace.child(basedir);
-            }
-
-            return FilePath.validateFileMask(workspace, value);
+            return ArtifactDeployerSupport.checkIncludes(project, value, basedir);
         }
 
         @POST
         public FormValidation doCheckExcludes(
-                @AncestorInPath AbstractProject project,
-                @QueryParameter String value,
-                @QueryParameter String basedir)
+                @AncestorInPath AbstractProject project, @QueryParameter String value, @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
-
-            if (value == null || value.trim().isEmpty()) {
-                return FormValidation.ok();
-            }
-
-            FilePath workspace = project.getSomeWorkspace();
-            if (workspace != null && basedir != null && !basedir.trim().isEmpty()) {
-                workspace = workspace.child(basedir);
-            }
-
-            return FilePath.validateFileMask(workspace, value);
+            return ArtifactDeployerSupport.checkExcludes(project, value, basedir);
         }
 
         @POST
@@ -416,10 +291,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             if (project != null) {
                 project.checkPermission(Item.CONFIGURE);
             }
-            if (value == null || value.trim().length() == 0) {
-                return FormValidation.error("Remote directory is mandatory.");
-            }
-            return FormValidation.ok();
+            return ArtifactDeployerSupport.checkRemote(value);
         }
     }
 }

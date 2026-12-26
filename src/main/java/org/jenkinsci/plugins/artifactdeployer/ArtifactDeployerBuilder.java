@@ -33,11 +33,8 @@ import hudson.util.FormValidation;
 import java.io.IOException;
 import java.io.Serializable;
 import java.util.*;
-import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
-import org.jenkinsci.plugins.artifactdeployer.service.DeploymentFailedException;
-import org.jenkinsci.plugins.artifactdeployer.service.DeploymentResult;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.QueryParameter;
@@ -119,90 +116,25 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
             Map<Integer, List<String>> createdDirectories)
             throws IOException, InterruptedException {
 
-        final String includes = build.getEnvironment(listener).expand(entry.getIncludes());
-        final String excludes = build.getEnvironment(listener).expand(entry.getExcludes());
-        final String basedir = build.getEnvironment(listener).expand(entry.getBasedir());
-        final String outputPath = new ArtifactDeployerManager()
-                .validatedRemote(build.getEnvironment(listener).expand(entry.getRemote()), entry.isDeleteRemote());
-        final boolean flatten = entry.isFlatten();
-
-        // Before cleaning up: a deployment that cannot succeed must leave the earlier one in place.
-        ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
-        FilePath basedirFilePath = deployerManager.getBasedirFilePath(workspace, basedir);
-        if (entry.isDeleteRemote()
-                && entry.isFailNoFilesDeploy()
-                && !deployerManager.hasFilesToDeploy(basedirFilePath, includes, excludes)) {
-            throw new ArtifactDeployerException("Can't find any artifacts to deploy with the following configuration :"
-                    + printConfiguration(includes, excludes, basedirFilePath.getRemote(), outputPath));
-        }
-
-        // Creating the remote directory
-        final FilePath outputFilePath = new FilePath(workspace.getChannel(), outputPath);
-        try {
-            outputFilePath.mkdirs();
-        } catch (IOException ioe) {
-            throw new ArtifactDeployerException(String.format("Can't create the directory '%s'", outputPath), ioe);
-        }
-
-        // Deleting files to remote directory if necessary
-        boolean deletedPreviously = entry.isDeleteRemote();
-        if (deletedPreviously) {
-            try {
-                outputFilePath.deleteContents();
-            } catch (IOException ioe) {
-                throw new ArtifactDeployerException(String.format("Can't delete contents of '%s'", outputPath), ioe);
-            }
-        }
-
-        // Copying files to remote directory
-        DeployedArtifactsActionManager deployedArtifactsService = DeployedArtifactsActionManager.getInstance();
-        ArtifactDeployerBuildAction artifactDeployerBuildActionAction =
-                deployedArtifactsService.getOrCreateAction(build);
-        int numberOfCurrentDeployedArtifacts = artifactDeployerBuildActionAction.getDeployedArtifactsCount();
-        ArtifactDeployerCopy deployerCopy = new ArtifactDeployerCopy(
-                listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
-        DeploymentResult deployment;
-        try {
-            deployment = basedirFilePath.act(deployerCopy);
-        } catch (DeploymentFailedException failure) {
-            // Some files may already be in the remote location: keep them, to delete them with the build.
-            deployedArtifacts.put(
-                    entry.getUniqueId(), failure.getPartialResult().getFiles());
-            createdDirectories.put(
-                    entry.getUniqueId(), failure.getPartialResult().getDirectories());
-            throw failure;
-        }
-        List<ArtifactDeployerVO> results = deployment.getFiles();
-        deployedArtifacts.put(entry.getUniqueId(), results);
-        createdDirectories.put(entry.getUniqueId(), deployment.getDirectories());
-
-        if (isFailNoFilesDeploy(results, entry)) {
-            throw new ArtifactDeployerException("Can't find any artifacts to deploy with the following configuration :"
-                    + printConfiguration(includes, excludes, basedirFilePath.getRemote(), outputPath));
-        }
+        int numberOfCurrentDeployedArtifacts = DeployedArtifactsActionManager.getInstance()
+                .getOrCreateAction(build)
+                .getDeployedArtifactsCount();
+        ArtifactDeployerSupport.deploy(
+                build,
+                listener,
+                workspace,
+                entry,
+                numberOfCurrentDeployedArtifacts,
+                deployedArtifacts,
+                createdDirectories);
     }
 
     boolean isFailNoFilesDeploy(List<ArtifactDeployerVO> results, ArtifactDeployerEntry entry) {
-        return ((results == null || results.isEmpty()) && entry.isFailNoFilesDeploy());
+        return ArtifactDeployerSupport.isFailNoFilesDeploy(results, entry);
     }
 
     String printConfiguration(String includes, String excludes, String basedir, String outputPath) {
-        StringBuffer sb = new StringBuffer();
-
-        if (includes != null) {
-            sb.append(",includes:").append(includes);
-        }
-        if (excludes != null) {
-            sb.append(",excludes:").append(excludes);
-        }
-
-        sb.append(",basedir:").append(basedir);
-        sb.append(",outPath:").append(outputPath);
-        sb.append("]");
-
-        sb = sb.replace(0, 1, "[");
-
-        return sb.toString();
+        return ArtifactDeployerSupport.printConfiguration(includes, excludes, basedir, outputPath);
     }
 
     @SuppressWarnings("unused")
@@ -272,38 +204,18 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
 
         @POST
         public FormValidation doCheckIncludes(
-                @AncestorInPath AbstractProject project,
-                @QueryParameter String value,
-                @QueryParameter String basedir)
+                @AncestorInPath AbstractProject project, @QueryParameter String value, @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
-
-            FilePath workspace = project.getSomeWorkspace();
-            if (workspace != null && basedir != null && !basedir.trim().isEmpty()) {
-                workspace = workspace.child(basedir);
-            }
-
-            return FilePath.validateFileMask(workspace, value);
+            return ArtifactDeployerSupport.checkIncludes(project, value, basedir);
         }
 
         @POST
         public FormValidation doCheckExcludes(
-                @AncestorInPath AbstractProject project,
-                @QueryParameter String value,
-                @QueryParameter String basedir)
+                @AncestorInPath AbstractProject project, @QueryParameter String value, @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
-
-            if (value == null || value.trim().isEmpty()) {
-                return FormValidation.ok();
-            }
-
-            FilePath workspace = project.getSomeWorkspace();
-            if (workspace != null && basedir != null && !basedir.trim().isEmpty()) {
-                workspace = workspace.child(basedir);
-            }
-
-            return FilePath.validateFileMask(workspace, value);
+            return ArtifactDeployerSupport.checkExcludes(project, value, basedir);
         }
 
         @POST
@@ -312,10 +224,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
             if (project != null) {
                 project.checkPermission(Item.CONFIGURE);
             }
-            if (value == null || value.trim().length() == 0) {
-                return FormValidation.error("Remote directory is mandatory.");
-            }
-            return FormValidation.ok();
+            return ArtifactDeployerSupport.checkRemote(value);
         }
     }
 }
