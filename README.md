@@ -81,7 +81,7 @@ Add more entries to deploy different files to different places in one step.
 | Flatten | Ignore the source directory structure and copy all files into the destination directory |
 | Fail build if there are no files to deploy | Mark the build as failed when the include pattern matches nothing |
 | Clean-up remote directory before deployment | Delete the contents of the destination directory before copying. Requires an absolute Remote File Location |
-| Delete remote artifacts when the build is deleted | Remove the deployed files when Jenkins deletes the build |
+| Delete remote artifacts when the build is deleted | Remove the deployed files when Jenkins deletes the build, except the ones a later build of the job deployed to the same path. Safest with a separate directory for each build, for example with `${BUILD_ID}` |
 | Deploy even if the build is failed | Post-build action only: deploy even when the build result is worse than unstable |
 
 ### Deployed artifacts

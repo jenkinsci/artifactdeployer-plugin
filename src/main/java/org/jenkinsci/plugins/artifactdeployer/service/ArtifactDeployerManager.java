@@ -25,15 +25,22 @@ package org.jenkinsci.plugins.artifactdeployer.service;
 import hudson.FilePath;
 import hudson.Util;
 import hudson.model.AbstractBuild;
+import hudson.model.AbstractProject;
 import hudson.remoting.VirtualChannel;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -48,6 +55,26 @@ import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
 public class ArtifactDeployerManager {
 
     private static final Logger LOGGER = Logger.getLogger(ArtifactDeployerManager.class.getName());
+
+    private static final Map<AbstractProject<?, ?>, ReadWriteLock> LOCKS =
+            new WeakHashMap<AbstractProject<?, ?>, ReadWriteLock>();
+
+    /**
+     * The lock to hold from before a build copies its files until it has recorded them. Until then the deletion of an
+     * older build can't know that they belong to a later one, so it waits. Jenkins discards the old builds in the
+     * background, also while the next build is running. The builds of a job can still deploy at the same time.
+     *
+     * <p>The lock is per job. It does not cover another job that deploys to the same remote location.
+     */
+    public static Lock deploymentLock(AbstractBuild<?, ?> build) {
+        return lockOf(build).readLock();
+    }
+
+    private static ReadWriteLock lockOf(AbstractBuild<?, ?> build) {
+        synchronized (LOCKS) {
+            return LOCKS.computeIfAbsent(build.getProject(), project -> new ReentrantReadWriteLock());
+        }
+    }
 
     public static FilePath requireWorkspace(FilePath workspace) {
         if (workspace == null) {
@@ -95,37 +122,88 @@ public class ArtifactDeployerManager {
      * is not ours. When the build did not record its folders (builds saved by older versions), the remote location is
      * unknown, so only the folder that held each file is considered.
      *
+     * <p>What a later build of the job deployed to the same path belongs to that build, so it is kept. When one is
+     * deploying right now, this waits until it has recorded its files.
+     *
      * @param build        the build that is being deleted
      * @param action       what the build recorded about its deployments
      * @param entryIds     the entries whose deployment has to be deleted
      */
     public void deleteDeployedEntries(
             AbstractBuild<?, ?> build, ArtifactDeployerBuildAction action, Collection<Integer> entryIds) {
+        if (entryIds.isEmpty()) {
+            return;
+        }
         FilePath workspace = build.getWorkspace();
         if (workspace == null) {
             return;
         }
-        VirtualChannel channel = workspace.getChannel();
+        Lock lock = lockOf(build).writeLock();
+        lock.lock();
+        try {
+            deleteDeployedEntries(build, action, entryIds, workspace.getChannel());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void deleteDeployedEntries(
+            AbstractBuild<?, ?> build,
+            ArtifactDeployerBuildAction action,
+            Collection<Integer> entryIds,
+            VirtualChannel channel) {
         Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
+        Set<String> kept = remotePathsOfLaterBuilds(build);
         for (Integer entryId : entryIds) {
             List<String> createdDirectories = action.getCreatedDirectories().get(entryId);
 
             List<ArtifactDeployerVO> files = info == null ? null : info.get(entryId);
             if (files != null) {
                 for (ArtifactDeployerVO file : files) {
-                    deleteFileAndEmptyParents(
-                            channel, file.getRemotePath(), remoteRoot(createdDirectories, file.getRemotePath()));
+                    if (!kept.contains(file.getRemotePath())) {
+                        deleteFileAndEmptyParents(
+                                channel,
+                                file.getRemotePath(),
+                                remoteRoot(createdDirectories, file.getRemotePath()),
+                                kept);
+                    }
                 }
             }
 
             // Last, because a directory is only deleted when it is empty.
             if (createdDirectories != null) {
-                deleteEmptyDirectories(channel, createdDirectories);
+                List<String> directories = new ArrayList<String>(createdDirectories);
+                directories.removeAll(kept);
+                deleteEmptyDirectories(channel, directories);
             }
         }
     }
 
-    private void deleteFileAndEmptyParents(VirtualChannel channel, String remotePath, String remoteRoot) {
+    /** The files and folders that the later builds of the job deployed, as they recorded them. */
+    private static Set<String> remotePathsOfLaterBuilds(AbstractBuild<?, ?> build) {
+        Set<String> remotePaths = new HashSet<String>();
+        for (AbstractBuild<?, ?> later = build.getNextBuild(); later != null; later = later.getNextBuild()) {
+            ArtifactDeployerBuildAction action = later.getAction(ArtifactDeployerBuildAction.class);
+            if (action == null) {
+                continue;
+            }
+            Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
+            if (info != null) {
+                for (List<ArtifactDeployerVO> files : info.values()) {
+                    for (ArtifactDeployerVO file : files) {
+                        remotePaths.add(file.getRemotePath());
+                    }
+                }
+            }
+            for (List<String> directories : action.getCreatedDirectories().values()) {
+                remotePaths.addAll(directories);
+            }
+        }
+        return remotePaths;
+    }
+
+    private void deleteFileAndEmptyParents(
+            VirtualChannel channel, String remotePath, String remoteRoot, Set<String> kept) {
         FilePath file = new FilePath(channel, remotePath);
         try {
             if (file.exists()) {
@@ -134,12 +212,16 @@ public class ArtifactDeployerManager {
             FilePath parent = file.getParent();
             if (remoteRoot == null) {
                 // The remote location is unknown, so the immediate folder is the only one known to be ours.
-                if (parent != null && parent.exists() && parent.list().isEmpty()) {
+                if (parent != null
+                        && !kept.contains(parent.getRemote())
+                        && parent.exists()
+                        && parent.list().isEmpty()) {
                     parent.delete();
                 }
                 return;
             }
             while (parent != null
+                    && !kept.contains(parent.getRemote())
                     && isInside(remoteRoot, parent.getRemote())
                     && parent.list().isEmpty()) {
                 parent.delete();

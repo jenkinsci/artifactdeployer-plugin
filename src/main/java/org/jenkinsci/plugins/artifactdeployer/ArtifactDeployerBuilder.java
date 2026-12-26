@@ -33,6 +33,7 @@ import hudson.util.FormValidation;
 import java.io.IOException;
 import java.io.Serializable;
 import java.util.*;
+import java.util.concurrent.locks.Lock;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerCopy;
 import org.jenkinsci.plugins.artifactdeployer.service.ArtifactDeployerManager;
 import org.jenkinsci.plugins.artifactdeployer.service.DeployedArtifactsActionManager;
@@ -68,6 +69,17 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
 
     @Override
     public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+            throws InterruptedException, IOException {
+        Lock lock = ArtifactDeployerManager.deploymentLock(build);
+        lock.lockInterruptibly();
+        try {
+            return deployAndRecord(build, listener);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private boolean deployAndRecord(AbstractBuild<?, ?> build, BuildListener listener)
             throws InterruptedException, IOException {
 
         listener.getLogger().println("[ArtifactDeployer] - Starting deployment from the build step ...");
