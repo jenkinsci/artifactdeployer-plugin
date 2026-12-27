@@ -1,4 +1,3 @@
-
 /**
  * The MIT License
  * Copyright (c) 2014 Gregory Boissinot and all contributors
@@ -26,11 +25,12 @@ package org.jenkinsci.plugins.artifactdeployer;
 import hudson.FilePath;
 import hudson.model.AbstractBuild;
 import hudson.model.Item;
+import hudson.remoting.VirtualChannel;
 import jakarta.servlet.ServletException;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
@@ -41,6 +41,7 @@ import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import jenkins.agents.ControllerToAgentFileCallable;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.verb.GET;
@@ -69,18 +70,20 @@ public class DeployedArtifactsResult {
         Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo =
                 artifactDeployerBuildAction.getDeployedArtifactsInfo();
 
-        Comparator<ArtifactDeployerVO> comparator = Comparator
-                .comparing(
-                        ArtifactDeployerVO::getRemotePath,
-                        Comparator.nullsLast(String::compareTo))
-                .thenComparingInt(ArtifactDeployerVO::getId);
+        Comparator<ArtifactDeployerVO> comparator = Comparator.comparing(
+                ArtifactDeployerVO::getRemotePath,
+                Comparator.nullsLast(String::compareTo));
 
         SortedSet<ArtifactDeployerVO> result = new TreeSet<>(comparator);
 
         if (deployedArtifactsInfo != null) {
             for (List<ArtifactDeployerVO> artifacts : deployedArtifactsInfo.values()) {
                 if (artifacts != null) {
-                    result.addAll(artifacts);
+                    for (ArtifactDeployerVO artifact : artifacts) {
+                        if (artifact != null) {
+                            result.add(artifact);
+                        }
+                    }
                 }
             }
         }
@@ -101,14 +104,36 @@ public class DeployedArtifactsResult {
         }
 
         try {
-            if (!file.exists() || file.isDirectory()) {
+            long[] metadata = file.act(new ControllerToAgentFileCallable<long[]>() {
+
+                private static final long serialVersionUID = 1L;
+
+                @Override
+                public long[] invoke(File file, VirtualChannel channel) throws IOException {
+                    if (!file.exists() || file.isDirectory()) {
+                        return null;
+                    }
+
+                    return new long[] {
+                            file.length(),
+                            file.lastModified()
+                    };
+                }
+            });
+
+            if (metadata == null) {
                 return ArtifactMetadata.unavailable();
             }
 
-            return new ArtifactMetadata(true, formatSize(file.length()), formatDate(file.lastModified()));
+            return new ArtifactMetadata(
+                    true,
+                    formatSize(metadata[0]),
+                    formatDate(metadata[1]));
+
         } catch (IOException e) {
             LOGGER.log(Level.FINE, "Could not retrieve deployed artifact metadata.", e);
             return ArtifactMetadata.unavailable();
+
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             LOGGER.log(Level.FINE, "Interrupted while retrieving deployed artifact metadata.", e);

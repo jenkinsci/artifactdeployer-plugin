@@ -92,6 +92,35 @@ class ArtifactDeployerDeployTest {
     }
 
     @Test
+    void downloadLinkServesTheFileDeployedOnRemoteAgent(JenkinsRule j) throws Exception {
+        FreeStyleBuild build = assertDeployed(j, true);
+
+        JenkinsRule.WebClient wc = j.createWebClient();
+        HtmlPage page = wc.goTo(build.getUrl() + "deployedArtifacts/");
+
+        HtmlAnchor download = page.getAnchorByText("hello.sh");
+        assertNotNull(download, "Artifact filename should be a download link");
+
+        Page file = download.click();
+
+        assertEquals(200, file.getWebResponse().getStatusCode());
+        assertEquals("echo hi", file.getWebResponse().getContentAsString());
+    }
+
+    @Test
+    void downloadingUnknownArtifactReturnsNotFound(JenkinsRule j) throws Exception {
+        FreeStyleBuild build = assertDeployed(j, false);
+
+        JenkinsRule.WebClient wc = j.createWebClient();
+        wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+
+        Page response = wc.goTo(
+                build.getUrl() + "deployedArtifacts/download/artifact.999999/");
+
+        assertEquals(404, response.getWebResponse().getStatusCode());
+    }
+
+    @Test
     void trimsBothDeploymentPathsAndEscapesNamesOnce(JenkinsRule j) throws Exception {
         FreeStyleProject project = j.createFreeStyleProject();
         project.getBuildersList().add(new TestBuilder() {
@@ -134,6 +163,29 @@ class ArtifactDeployerDeployTest {
 
         j.assertLogContains("The Remote File Location is empty", build);
         j.assertLogNotContains("have been copied", build);
+    }
+
+    @Test
+    void deletedArtifactIsUnavailableAndCannotBeDownloaded(JenkinsRule j) throws Exception {
+        FreeStyleBuild build = assertDeployed(j, false);
+
+        Files.delete(target.resolve("sub").resolve("hello.sh"));
+
+        JenkinsRule.WebClient wc = j.createWebClient();
+        wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+
+        HtmlPage page = wc.goTo(build.getUrl() + "deployedArtifacts/");
+
+        assertTrue(
+                page.asNormalizedText().contains("Unavailable"),
+                "Deleted artifact should be displayed as unavailable");
+
+        HtmlAnchor download = page.getAnchorByText("hello.sh");
+        assertNotNull(download, "Artifact link should still be displayed");
+
+        Page response = download.click();
+
+        assertEquals(404, response.getWebResponse().getStatusCode());
     }
 
     @Test
