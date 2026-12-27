@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import hudson.FilePath;
 import hudson.Launcher;
 import hudson.model.AbstractBuild;
 import hudson.model.BuildListener;
@@ -211,6 +212,30 @@ class ArtifactDeployerDeleteRemoteTest {
         List<String> warnings = deleteAndRecordWarnings(build);
 
         assertTrue(warnings.isEmpty(), "nothing was recorded, so nothing is reported as left: " + warnings);
+    }
+
+    @Test
+    void theWarningAboutWhatIsLeftDoesNotListWhatALaterBuildDeployed(JenkinsRule j) throws Exception {
+        Path remote = base.resolve("deploy");
+        FreeStyleBuild build = deploy(j, remote, false, true);
+        ArtifactDeployerBuildAction action = build.getAction(ArtifactDeployerBuildAction.class);
+        Integer entryId = action.getPublisherEntriesToDelete().iterator().next();
+        ArtifactDeployerVO onlyInTheFirst = new ArtifactDeployerVO();
+        onlyInTheFirst.setRemotePath(remote.resolve("old.txt").toString());
+        action.getDeployedArtifactsInfo().get(entryId).add(onlyInTheFirst);
+        // Without this the second build copies nothing, because the files are up to date, and records nothing.
+        new FilePath(remote.toFile()).deleteContents();
+        j.buildAndAssertSuccess(build.getProject());
+        j.jenkins.removeNode(build.getBuiltOn());
+
+        List<String> warnings = deleteAndRecordWarnings(build);
+
+        assertEquals(1, warnings.size(), "one warning for the build: " + warnings);
+        String warning = warnings.get(0);
+        assertTrue(warning.contains(remote.resolve("old.txt").toString()), warning);
+        assertFalse(
+                warning.contains(remote.resolve("keep/file.txt").toString()),
+                "the later build deployed this file: " + warning);
     }
 
     /** Deletes the build and returns the warnings logged by the deletion. */
