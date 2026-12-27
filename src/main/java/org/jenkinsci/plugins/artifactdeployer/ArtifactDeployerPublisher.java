@@ -226,7 +226,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             boolean deletedPreviously = entry.isDeleteRemote();
             if (deletedPreviously) {
                 try {
-                    outputFilePath.deleteContents();
+                    deployerManager.cleanUp(outputFilePath);
                 } catch (IOException ioe) {
                     throw new ArtifactDeployerException(
                             String.format("Can't delete contents of '%s'", outputPath), ioe);
