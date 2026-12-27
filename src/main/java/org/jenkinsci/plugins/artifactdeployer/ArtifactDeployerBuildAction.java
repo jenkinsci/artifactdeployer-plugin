@@ -24,6 +24,7 @@ package org.jenkinsci.plugins.artifactdeployer;
 
 import hudson.model.AbstractBuild;
 import hudson.model.Action;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -82,7 +83,9 @@ public class ArtifactDeployerBuildAction implements Action, StaplerProxy {
     }
 
     public void setCreatedDirectories(Map<Integer, List<String>> createdDirectories) {
-        getCreatedDirectories().putAll(createdDirectories);
+        for (Map.Entry<Integer, List<String>> entry : createdDirectories.entrySet()) {
+            append(getCreatedDirectories(), entry.getKey(), entry.getValue());
+        }
     }
 
     public Map<Integer, List<String>> getCreatedDirectories() {
@@ -95,7 +98,21 @@ public class ArtifactDeployerBuildAction implements Action, StaplerProxy {
     public void setArtifactsInfo(
             AbstractBuild<?, ?> owner, Map<Integer, List<ArtifactDeployerVO>> deployedArtifactsInfo) {
         this.owner = owner;
-        this.deployedArtifactsInfo.putAll(deployedArtifactsInfo);
+        for (Map.Entry<Integer, List<ArtifactDeployerVO>> entry : deployedArtifactsInfo.entrySet()) {
+            append(this.deployedArtifactsInfo, entry.getKey(), entry.getValue());
+        }
+    }
+
+    /**
+     * Records what a deployment did for an entry. Entries with the same settings have the same id, so what an earlier
+     * one of the build recorded is kept.
+     */
+    static <T> void append(Map<Integer, List<T>> recorded, Integer entryId, List<T> added) {
+        recorded.merge(entryId, added, (before, after) -> {
+            List<T> all = new ArrayList<T>(before);
+            all.addAll(after);
+            return all;
+        });
     }
 
     public AbstractBuild<?, ?> getOwner() {

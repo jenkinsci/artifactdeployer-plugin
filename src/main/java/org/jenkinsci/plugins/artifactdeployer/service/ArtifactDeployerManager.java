@@ -23,18 +23,23 @@
 package org.jenkinsci.plugins.artifactdeployer.service;
 
 import hudson.FilePath;
+import hudson.Util;
 import hudson.model.AbstractBuild;
 import hudson.remoting.VirtualChannel;
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+import jenkins.MasterToSlaveFileCallable;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerBuildAction;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
@@ -45,6 +50,9 @@ import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerVO;
 public class ArtifactDeployerManager {
 
     private static final Logger LOGGER = Logger.getLogger(ArtifactDeployerManager.class.getName());
+
+    /** How many remote paths are listed when they could not be deleted, so that the log stays readable. */
+    private static final int MAX_LISTED_PATHS = 20;
 
     public static FilePath requireWorkspace(FilePath workspace) {
         if (workspace == null) {
@@ -59,7 +67,8 @@ public class ArtifactDeployerManager {
     /**
      * Rejects remote locations that would deploy to, or clean up, an unintended directory.
      * A blank location resolves to the agent's working directory, so it is always refused.
-     * A relative location is refused when the remote directory is cleaned up before deployment.
+     * A relative location, or the root of a file system, is refused when the remote directory is cleaned up before
+     * deployment.
      *
      * @param outputPath   the remote location, after build variables are expanded
      * @param deleteRemote whether the remote directory is cleaned up before deployment
@@ -81,7 +90,69 @@ public class ArtifactDeployerManager {
                             + "Use an absolute path when 'Clean-up remote directory before deployment' is enabled.",
                     outputPath));
         }
+        if (deleteRemote && isFileSystemRoot(outputPath)) {
+            throw new ArtifactDeployerException(String.format(
+                    "The Remote File Location '%s' is the root of a file system. "
+                            + "Use a directory below it when 'Clean-up remote directory before deployment' is enabled.",
+                    outputPath));
+        }
         return outputPath;
+    }
+
+    /**
+     * Whether an absolute path resolves to a Unix root, a Windows drive or a UNC share. Only the text is checked, with
+     * the rules of both systems, because the agent can run on another one than the controller.
+     */
+    private static boolean isFileSystemRoot(String path) {
+        String[] names = Arrays.stream(path.split("[/\\\\]"))
+                .filter(name -> !name.isEmpty())
+                .toArray(String[]::new);
+        int rootNames = 0;
+        if (names.length > 0 && names[0].matches("[A-Za-z]:")) {
+            rootNames = 1;
+        } else if (path.matches("[/\\\\]{2}.*")) {
+            // The server and the share, which follow \\?\UNC in an extended path. In \\?\C:, the drive is the share.
+            boolean extendedUnc = names.length > 1 && names[0].matches("[?.]") && names[1].equalsIgnoreCase("UNC");
+            rootNames = extendedUnc ? 4 : 2;
+        }
+        int depth = 0;
+        for (int i = rootNames; i < names.length; i++) {
+            if (names[i].equals("..")) {
+                depth = Math.max(0, depth - 1);
+            } else if (!names[i].matches("[. ]+")) {
+                // Windows ignores a name made of dots and spaces only.
+                depth++;
+            }
+        }
+        return depth == 0;
+    }
+
+    /** Deletes the contents of the remote directory, unless it is a link to the root of a file system. */
+    public void cleanUp(FilePath remote) throws IOException, InterruptedException {
+        checkNotLinkToRoot(remote);
+        remote.deleteContents();
+    }
+
+    /** {@link #validatedRemote} only sees the text of the path, so links are followed here, where the directory is. */
+    void checkNotLinkToRoot(FilePath remote) throws IOException, InterruptedException {
+        String realPath = remote.act(new RealPath());
+        if (isFileSystemRoot(realPath)) {
+            throw new ArtifactDeployerException(String.format(
+                    "The Remote File Location '%s' leads to '%s', the root of a file system. "
+                            + "Use a directory below it when 'Clean-up remote directory before deployment' is enabled.",
+                    remote.getRemote(), realPath));
+        }
+    }
+
+    /** The path of a directory once its symbolic links and Windows junctions are followed. */
+    static final class RealPath extends MasterToSlaveFileCallable<String> {
+
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String invoke(File directory, VirtualChannel channel) throws IOException {
+            return directory.toPath().toRealPath().toString();
+        }
     }
 
     /**
@@ -100,18 +171,19 @@ public class ArtifactDeployerManager {
             AbstractBuild<?, ?> build, ArtifactDeployerBuildAction action, Collection<Integer> entryIds) {
         FilePath workspace = build.getWorkspace();
         if (workspace == null) {
+            warnArtifactsLeft(build, action, entryIds);
             return;
         }
         VirtualChannel channel = workspace.getChannel();
         Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
         for (Integer entryId : entryIds) {
             List<String> createdDirectories = action.getCreatedDirectories().get(entryId);
-            String remoteRoot = shortest(createdDirectories);
 
             List<ArtifactDeployerVO> files = info == null ? null : info.get(entryId);
             if (files != null) {
                 for (ArtifactDeployerVO file : files) {
-                    deleteFileAndEmptyParents(channel, file.getRemotePath(), remoteRoot);
+                    deleteFileAndEmptyParents(
+                            channel, file.getRemotePath(), remoteRoot(createdDirectories, file.getRemotePath()));
                 }
             }
 
@@ -120,6 +192,48 @@ public class ArtifactDeployerManager {
                 deleteEmptyDirectories(channel, createdDirectories);
             }
         }
+    }
+
+    /**
+     * The remote paths are only reachable through the node that ran the build. Without its workspace, for instance when
+     * that node no longer exists or is offline, nothing is deleted: the same path may mean something else on another
+     * node. The paths are logged so that they can be removed by hand.
+     */
+    private static void warnArtifactsLeft(
+            AbstractBuild<?, ?> build, ArtifactDeployerBuildAction action, Collection<Integer> entryIds) {
+        Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
+        Set<String> remotePaths = new LinkedHashSet<String>();
+        for (Integer entryId : entryIds) {
+            List<ArtifactDeployerVO> files = info == null ? null : info.get(entryId);
+            if (files != null) {
+                for (ArtifactDeployerVO file : files) {
+                    if (file.getRemotePath() != null) {
+                        remotePaths.add(file.getRemotePath());
+                    }
+                }
+            }
+            List<String> createdDirectories = action.getCreatedDirectories().get(entryId);
+            if (createdDirectories != null) {
+                remotePaths.addAll(createdDirectories);
+            }
+        }
+        if (remotePaths.isEmpty()) {
+            return;
+        }
+        StringBuilder message = new StringBuilder(String.format(
+                "Can't delete the remote artifacts of %s because its workspace is unavailable, for instance because "
+                        + "the node that ran it no longer exists or is offline. %d remote path(s) were left:",
+                build.getFullDisplayName(), remotePaths.size()));
+        int listed = 0;
+        for (String remotePath : remotePaths) {
+            if (listed == MAX_LISTED_PATHS) {
+                message.append(String.format("%n  ... and %d more", remotePaths.size() - listed));
+                break;
+            }
+            message.append(String.format("%n  %s", remotePath));
+            listed++;
+        }
+        LOGGER.log(Level.WARNING, message.toString());
     }
 
     private void deleteFileAndEmptyParents(VirtualChannel channel, String remotePath, String remoteRoot) {
@@ -150,14 +264,20 @@ public class ArtifactDeployerManager {
         }
     }
 
-    /** The remote location is the folder that holds all the others the deployment created, so the shortest path. */
-    private static String shortest(Collection<String> directories) {
+    /**
+     * The remote location of a file is the folder that holds all the others its deployment created, so the shortest
+     * path above the file. An entry can have several ones, when it is used twice in a build and a build variable of
+     * its remote location changed in between.
+     *
+     * @return the remote location, or {@code null} when the build did not record its folders
+     */
+    private static String remoteRoot(Collection<String> directories, String remotePath) {
         if (directories == null) {
             return null;
         }
         String shortest = null;
         for (String directory : directories) {
-            if (shortest == null || directory.length() < shortest.length()) {
+            if (isInside(directory, remotePath) && (shortest == null || directory.length() < shortest.length())) {
                 shortest = directory;
             }
         }
@@ -204,6 +324,31 @@ public class ArtifactDeployerManager {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+    }
+
+    /** Whether the basedir holds at least one file that the patterns select. */
+    public boolean hasFilesToDeploy(FilePath basedir, String includes, String excludes)
+            throws IOException, InterruptedException {
+        return basedir.act(new HasFiles(includes, excludes));
+    }
+
+    private static final class HasFiles extends MasterToSlaveFileCallable<Boolean> {
+
+        private static final long serialVersionUID = 1L;
+
+        private final String includes;
+
+        private final String excludes;
+
+        private HasFiles(String includes, String excludes) {
+            this.includes = includes;
+            this.excludes = excludes;
+        }
+
+        @Override
+        public Boolean invoke(File basedir, VirtualChannel channel) {
+            return Util.createFileSet(basedir, includes, excludes).size() > 0;
         }
     }
 
