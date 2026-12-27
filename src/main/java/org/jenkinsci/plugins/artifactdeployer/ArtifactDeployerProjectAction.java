@@ -22,16 +22,20 @@
  */
 package org.jenkinsci.plugins.artifactdeployer;
 
+import hudson.matrix.MatrixBuild;
+import hudson.matrix.MatrixRun;
 import hudson.model.AbstractProject;
 import hudson.model.Action;
 import hudson.model.Run;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * @author Gregory Boissinot
  */
 public class ArtifactDeployerProjectAction implements Action {
 
-    private static final String URL_NAME = "lastSuccessfulBuild//deployedArtifacts";
+    private static final String URL_NAME = "lastSuccessfulBuild/deployedArtifacts";
 
     private final AbstractProject<?, ?> project;
 
@@ -39,8 +43,9 @@ public class ArtifactDeployerProjectAction implements Action {
         this.project = project;
     }
 
+    /** No link in the side panel when the last successful build has no deployed artifacts to show. */
     public String getIconFileName() {
-        return "package.gif";
+        return getLastSuccessfulBuildWithArtifacts() != null ? "package.gif" : null;
     }
 
     public String getDisplayName() {
@@ -51,12 +56,35 @@ public class ArtifactDeployerProjectAction implements Action {
         return URL_NAME;
     }
 
-    @SuppressWarnings("unused")
-    public int getLastSuccessfulNumber() {
-        Run latestSuccessfulBuild = project.getLastSuccessfulBuild();
-        if (latestSuccessfulBuild == null) {
-            return 0;
+    /** @return the last successful build, or {@code null} when there is none or it has no deployed artifacts */
+    public Run<?, ?> getLastSuccessfulBuildWithArtifacts() {
+        Run<?, ?> build = project.getLastSuccessfulBuild();
+        return hasDeployedArtifacts(build) ? build : null;
+    }
+
+    /**
+     * On a matrix job, the artifacts are recorded on the run of each configuration, not on the build of the job.
+     *
+     * @return the runs of the last successful build that have deployed artifacts, empty for other jobs
+     */
+    public List<Run<?, ?>> getLastSuccessfulRunsWithArtifacts() {
+        List<Run<?, ?>> runs = new ArrayList<Run<?, ?>>();
+        Run<?, ?> build = project.getLastSuccessfulBuild();
+        if (build instanceof MatrixBuild) {
+            for (MatrixRun run : ((MatrixBuild) build).getExactRuns()) {
+                if (hasDeployedArtifacts(run)) {
+                    runs.add(run);
+                }
+            }
         }
-        return latestSuccessfulBuild.getNumber();
+        return runs;
+    }
+
+    private static boolean hasDeployedArtifacts(Run<?, ?> build) {
+        if (build == null) {
+            return false;
+        }
+        ArtifactDeployerBuildAction action = build.getAction(ArtifactDeployerBuildAction.class);
+        return action != null && action.getDeployedArtifactsCount() > 0;
     }
 }
