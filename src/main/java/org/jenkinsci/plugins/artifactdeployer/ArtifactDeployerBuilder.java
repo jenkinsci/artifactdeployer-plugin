@@ -25,7 +25,6 @@ package org.jenkinsci.plugins.artifactdeployer;
 import hudson.Extension;
 import hudson.FilePath;
 import hudson.Launcher;
-import hudson.RelativePath;
 import hudson.model.*;
 import hudson.model.listeners.RunListener;
 import hudson.tasks.BuildStepDescriptor;
@@ -127,6 +126,16 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
                 .validatedRemote(build.getEnvironment(listener).expand(entry.getRemote()), entry.isDeleteRemote());
         final boolean flatten = entry.isFlatten();
 
+        // Before cleaning up: a deployment that cannot succeed must leave the earlier one in place.
+        ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
+        FilePath basedirFilePath = deployerManager.getBasedirFilePath(workspace, basedir);
+        if (entry.isDeleteRemote()
+                && entry.isFailNoFilesDeploy()
+                && !deployerManager.hasFilesToDeploy(basedirFilePath, includes, excludes)) {
+            throw new ArtifactDeployerException("Can't find any artifacts to deploy with the following configuration :"
+                    + printConfiguration(includes, excludes, basedirFilePath.getRemote(), outputPath));
+        }
+
         // Creating the remote directory
         final FilePath outputFilePath = new FilePath(workspace.getChannel(), outputPath);
         try {
@@ -139,7 +148,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         boolean deletedPreviously = entry.isDeleteRemote();
         if (deletedPreviously) {
             try {
-                outputFilePath.deleteContents();
+                deployerManager.cleanUp(outputFilePath);
             } catch (IOException ioe) {
                 throw new ArtifactDeployerException(String.format("Can't delete contents of '%s'", outputPath), ioe);
             }
@@ -152,8 +161,6 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         int numberOfCurrentDeployedArtifacts = artifactDeployerBuildActionAction.getDeployedArtifactsCount();
         ArtifactDeployerCopy deployerCopy = new ArtifactDeployerCopy(
                 listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
-        ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
-        FilePath basedirFilePath = deployerManager.getBasedirFilePath(workspace, basedir);
         DeploymentResult deployment;
         try {
             deployment = basedirFilePath.act(deployerCopy);
@@ -267,7 +274,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         public FormValidation doCheckIncludes(
                 @AncestorInPath AbstractProject project,
                 @QueryParameter String value,
-                @RelativePath("..") @QueryParameter String basedir)
+                @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
 
@@ -283,7 +290,7 @@ public class ArtifactDeployerBuilder extends Builder implements Serializable {
         public FormValidation doCheckExcludes(
                 @AncestorInPath AbstractProject project,
                 @QueryParameter String value,
-                @RelativePath("..") @QueryParameter String basedir)
+                @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
 

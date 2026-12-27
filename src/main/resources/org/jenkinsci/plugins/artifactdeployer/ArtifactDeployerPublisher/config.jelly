@@ -35,8 +35,7 @@ THE SOFTWARE.
                 </f:entry>
 
                 <f:entry field="basedir" title="${%Basedir}">
-                    <f:textbox name="artifactdeployer.entry.basedir"
-                            value="${deployedArtifact.basedir}"
+                    <f:textbox value="${deployedArtifact.basedir}"
                             checkDependsOn="includes excludes"/>
                 </f:entry>
 

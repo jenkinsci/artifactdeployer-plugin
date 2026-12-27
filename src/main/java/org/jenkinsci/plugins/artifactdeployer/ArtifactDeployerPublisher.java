@@ -25,7 +25,6 @@ package org.jenkinsci.plugins.artifactdeployer;
 import hudson.Extension;
 import hudson.FilePath;
 import hudson.Launcher;
-import hudson.RelativePath;
 import hudson.matrix.*;
 import hudson.model.*;
 import hudson.model.listeners.RunListener;
@@ -195,6 +194,24 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
 
             final boolean flatten = entry.isFlatten();
 
+            // Before cleaning up: a deployment that cannot succeed must leave the earlier one in place.
+            ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
+            FilePath basedirFilPath = deployerManager.getBasedirFilePath(workspace, basedir);
+            if (entry.isDeleteRemote() && entry.isFailNoFilesDeploy()) {
+                try {
+                    if (!deployerManager.hasFilesToDeploy(basedirFilPath, includes, excludes)) {
+                        throw new ArtifactDeployerException(
+                                "Can't find any artifacts to deploy with the following configuration :"
+                                        + printConfiguration(
+                                                includes, excludes, basedirFilPath.getRemote(), outputPath));
+                    }
+                } catch (IOException ioe) {
+                    throw new ArtifactDeployerException(ioe);
+                } catch (InterruptedException ie) {
+                    throw new ArtifactDeployerException(ie);
+                }
+            }
+
             // Creating the remote directory
             final FilePath outputFilePath = new FilePath(workspace.getChannel(), outputPath);
             try {
@@ -209,7 +226,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             boolean deletedPreviously = entry.isDeleteRemote();
             if (deletedPreviously) {
                 try {
-                    outputFilePath.deleteContents();
+                    deployerManager.cleanUp(outputFilePath);
                 } catch (IOException ioe) {
                     throw new ArtifactDeployerException(
                             String.format("Can't delete contents of '%s'", outputPath), ioe);
@@ -220,17 +237,19 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
 
             ArtifactDeployerCopy deployerCopy = new ArtifactDeployerCopy(
                     listener, includes, excludes, flatten, outputFilePath, numberOfCurrentDeployedArtifacts);
-            ArtifactDeployerManager deployerManager = new ArtifactDeployerManager();
-            FilePath basedirFilPath = deployerManager.getBasedirFilePath(workspace, basedir);
             DeploymentResult deployment;
             try {
                 deployment = basedirFilPath.act(deployerCopy);
             } catch (DeploymentFailedException failure) {
                 // Some files may already be in the remote location: keep them, to delete them with the build.
-                deployedArtifacts.put(
-                        entry.getUniqueId(), failure.getPartialResult().getFiles());
-                createdDirectories.put(
-                        entry.getUniqueId(), failure.getPartialResult().getDirectories());
+                ArtifactDeployerBuildAction.append(
+                        deployedArtifacts,
+                        entry.getUniqueId(),
+                        failure.getPartialResult().getFiles());
+                ArtifactDeployerBuildAction.append(
+                        createdDirectories,
+                        entry.getUniqueId(),
+                        failure.getPartialResult().getDirectories());
                 throw failure;
             } catch (IOException ioe) {
                 throw new ArtifactDeployerException(ioe);
@@ -239,8 +258,8 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
             }
 
             List<ArtifactDeployerVO> results = deployment.getFiles();
-            deployedArtifacts.put(entry.getUniqueId(), results);
-            createdDirectories.put(entry.getUniqueId(), deployment.getDirectories());
+            ArtifactDeployerBuildAction.append(deployedArtifacts, entry.getUniqueId(), results);
+            ArtifactDeployerBuildAction.append(createdDirectories, entry.getUniqueId(), deployment.getDirectories());
             if (isFailNoFilesDeploy(results, entry)) {
                 throw new ArtifactDeployerException(
                         "Can't find any artifacts to deploy with the following configuration :"
@@ -359,7 +378,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
         public FormValidation doCheckIncludes(
                 @AncestorInPath AbstractProject project,
                 @QueryParameter String value,
-                @RelativePath("..") @QueryParameter String basedir)
+                @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
 
@@ -375,7 +394,7 @@ public class ArtifactDeployerPublisher extends Recorder implements MatrixAggrega
         public FormValidation doCheckExcludes(
                 @AncestorInPath AbstractProject project,
                 @QueryParameter String value,
-                @RelativePath("..") @QueryParameter String basedir)
+                @QueryParameter String basedir)
                 throws IOException {
             project.checkPermission(Item.CONFIGURE);
 
