@@ -88,7 +88,14 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<DeploymentRes
                     failure.getMessage(), toDeploymentResult(failure.getPartialResult(), remote), failure.getCause());
         }
         List<File> outputFilesList = copied.getFiles();
-        if (inputFiles != outputFilesList.size()) {
+        int unchangedFiles = copied.getUnchangedFiles().size();
+        if (unchangedFiles > 0) {
+            listener.getLogger()
+                    .println(String.format(
+                            "[ArtifactDeployer] - %d file(s) were not copied because they did not change since an earlier deployment to '%s'.",
+                            unchangedFiles, outputFilePath));
+        }
+        if (inputFiles != outputFilesList.size() + unchangedFiles) {
             listener.getLogger()
                     .println(String.format(
                             "[ArtifactDeployer] - All the files have not been deployed. There were %d input files but only %d were copied. Maybe you need to use the 'Delete content of remote directory' feature for deleting the remote directory before deploying.",
@@ -114,13 +121,11 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<DeploymentRes
 
     private DeploymentResult toDeploymentResult(LocalCopy.Result copied, String remote) {
         List<ArtifactDeployerVO> deployedArtifactsResultList = new LinkedList<ArtifactDeployerVO>();
-        for (File renoteFile : copied.getFiles()) {
-            ArtifactDeployerVO deploymentResultEntry = new ArtifactDeployerVO();
-            deploymentResultEntry.setId(++numberOfCurrentDeployedArtifacts);
-            deploymentResultEntry.setDeployed(true);
-            deploymentResultEntry.setFileName(renoteFile.getName());
-            deploymentResultEntry.setRemotePath(renoteFile.getPath());
-            deployedArtifactsResultList.add(deploymentResultEntry);
+        for (File remoteFile : copied.getFiles()) {
+            deployedArtifactsResultList.add(toRecord(remoteFile, true));
+        }
+        for (File remoteFile : copied.getUnchangedFiles()) {
+            deployedArtifactsResultList.add(toRecord(remoteFile, false));
         }
         // The remote location itself is created by the plugin, so it goes away with the build when nothing else is in
         // it.
@@ -130,6 +135,15 @@ public class ArtifactDeployerCopy implements FilePath.FileCallable<DeploymentRes
             createdDirectories.add(directory.getPath());
         }
         return new DeploymentResult(deployedArtifactsResultList, createdDirectories);
+    }
+
+    private ArtifactDeployerVO toRecord(File remoteFile, boolean deployed) {
+        ArtifactDeployerVO deploymentResultEntry = new ArtifactDeployerVO();
+        deploymentResultEntry.setId(++numberOfCurrentDeployedArtifacts);
+        deploymentResultEntry.setDeployed(deployed);
+        deploymentResultEntry.setFileName(remoteFile.getName());
+        deploymentResultEntry.setRemotePath(remoteFile.getPath());
+        return deploymentResultEntry;
     }
 
     @Override

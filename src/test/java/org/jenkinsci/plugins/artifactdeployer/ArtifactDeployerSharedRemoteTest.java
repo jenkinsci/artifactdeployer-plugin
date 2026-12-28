@@ -71,6 +71,70 @@ class ArtifactDeployerSharedRemoteTest {
         assertFalse(Files.exists(remote()), "no build is left");
     }
 
+    @Test
+    void deletingAnOldBuildKeepsTheFilesThatDidNotChangeSince(JenkinsRule j) throws Exception {
+        FreeStyleProject project = projectWithAnUnchangedFile(j, false);
+        FreeStyleBuild first = j.buildAndAssertSuccess(project);
+        FreeStyleBuild second = j.buildAndAssertSuccess(project);
+
+        first.delete();
+
+        assertTrue(Files.isRegularFile(remote().resolve("lib.txt")), "the second build deployed the same file");
+        j.assertLogContains("1 file(s) were not copied because they did not change", second);
+        assertEquals(
+                1,
+                second.getAction(ArtifactDeployerBuildAction.class).getDeployedArtifactsCount(),
+                "the file is an artifact of the second build too");
+
+        second.delete();
+
+        assertFalse(Files.exists(remote()), "no build is left");
+    }
+
+    @Test
+    void deletingALaterBuildKeepsTheFilesItDidNotCopy(JenkinsRule j) throws Exception {
+        FreeStyleProject project = projectWithAnUnchangedFile(j, false);
+        FreeStyleBuild first = j.buildAndAssertSuccess(project);
+        FreeStyleBuild second = j.buildAndAssertSuccess(project);
+
+        second.delete();
+
+        assertTrue(Files.isRegularFile(remote().resolve("lib.txt")), "the first build copied this file");
+
+        first.delete();
+
+        assertFalse(Files.exists(remote()), "no build is left");
+    }
+
+    @Test
+    void unchangedFilesAreNotAnEmptyDeployment(JenkinsRule j) throws Exception {
+        FreeStyleProject project = projectWithAnUnchangedFile(j, true);
+        j.buildAndAssertSuccess(project);
+
+        j.buildAndAssertSuccess(project);
+    }
+
+    @Test
+    void aNewerFileOfSomethingElseIsNotRecorded(JenkinsRule j) throws Exception {
+        FreeStyleProject project = projectWithAnUnchangedFile(j, false);
+        Files.createDirectories(remote());
+        Files.writeString(remote().resolve("lib.txt"), "library");
+
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+
+        assertEquals(0, build.getAction(ArtifactDeployerBuildAction.class).getDeployedArtifactsCount());
+        build.delete();
+        assertTrue(Files.isRegularFile(remote().resolve("lib.txt")), "the build did not deploy this file");
+    }
+
+    private FreeStyleProject projectWithAnUnchangedFile(JenkinsRule j, boolean failNoFilesDeploy) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(new WriteUnchangedFile());
+        project.getBuildersList()
+                .add(new ArtifactDeployerBuilder("**/*.txt", null, null, remote().toString(), false, false, true, failNoFilesDeploy));
+        return project;
+    }
+
     private void assertOnlyTheFilesOfTheDeletedBuildAreDeleted(JenkinsRule j, FreeStyleProject project)
             throws Exception {
         FreeStyleBuild first = j.buildAndAssertSuccess(project);
@@ -95,6 +159,18 @@ class ArtifactDeployerSharedRemoteTest {
 
     private Path remote() {
         return base.resolve("latest");
+    }
+
+    /** Writes the same file in each build, with the same modification time, like an incremental build does. */
+    private static class WriteUnchangedFile extends TestBuilder {
+        @Override
+        public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                throws IOException, InterruptedException {
+            FilePath file = build.getWorkspace().child("lib.txt");
+            file.write("library", "UTF-8");
+            file.touch(1_700_000_000_000L);
+            return true;
+        }
     }
 
     /** Writes a file that all builds deploy to the same path, one that only this build has, and an empty folder. */
