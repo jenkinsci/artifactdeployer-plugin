@@ -33,6 +33,7 @@ public class ArtifactDeployerVO implements Serializable {
 
     private String fileName;
 
+    /** Whether the build wrote the file. Otherwise an earlier build did, and it did not change since. */
     private boolean deployed;
 
     private String remotePath;
