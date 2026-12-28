@@ -42,6 +42,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -190,7 +191,8 @@ public class ArtifactDeployerManager {
      * unknown, so only the folder that held each file is considered.
      *
      * <p>What a later build of the job deployed to the same path belongs to that build, so it is kept. When one is
-     * deploying right now, this waits until it has recorded its files.
+     * deploying right now, this waits until it has recorded its files. A file that this build did not have to copy,
+     * because it was unchanged, is also kept for the earlier builds that deployed it.
      *
      * @param build        the build that is being deleted
      * @param action       what the build recorded about its deployments
@@ -222,13 +224,17 @@ public class ArtifactDeployerManager {
             VirtualChannel channel) {
         Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
         Set<String> kept = remotePathsOfLaterBuilds(build);
+        // Only needed for unchanged files, because it loads the earlier builds.
+        Set<String> earlier =
+                hasUnchangedFiles(info) ? remotePathsOfOtherBuilds(build, AbstractBuild::getPreviousBuild) : Set.of();
         for (Integer entryId : entryIds) {
             List<String> createdDirectories = action.getCreatedDirectories().get(entryId);
 
             List<ArtifactDeployerVO> files = info == null ? null : info.get(entryId);
             if (files != null) {
                 for (ArtifactDeployerVO file : files) {
-                    if (!kept.contains(file.getRemotePath())) {
+                    if (!kept.contains(file.getRemotePath())
+                            && (file.isDeployed() || !earlier.contains(file.getRemotePath()))) {
                         deleteFileAndEmptyParents(
                                 channel,
                                 file.getRemotePath(),
@@ -247,11 +253,20 @@ public class ArtifactDeployerManager {
         }
     }
 
+    private static boolean hasUnchangedFiles(Map<Integer, List<ArtifactDeployerVO>> info) {
+        return info != null && info.values().stream().flatMap(List::stream).anyMatch(file -> !file.isDeployed());
+    }
+
     /** The files and folders that the later builds of the job deployed, as they recorded them. */
     private static Set<String> remotePathsOfLaterBuilds(AbstractBuild<?, ?> build) {
+        return remotePathsOfOtherBuilds(build, AbstractBuild::getNextBuild);
+    }
+
+    private static Set<String> remotePathsOfOtherBuilds(
+            AbstractBuild<?, ?> build, UnaryOperator<AbstractBuild<?, ?>> next) {
         Set<String> remotePaths = new HashSet<String>();
-        for (AbstractBuild<?, ?> later = build.getNextBuild(); later != null; later = later.getNextBuild()) {
-            ArtifactDeployerBuildAction action = later.getAction(ArtifactDeployerBuildAction.class);
+        for (AbstractBuild<?, ?> other = next.apply(build); other != null; other = next.apply(other)) {
+            ArtifactDeployerBuildAction action = other.getAction(ArtifactDeployerBuildAction.class);
             if (action == null) {
                 continue;
             }

@@ -31,14 +31,17 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.apache.tools.ant.BuildException;
+import org.apache.tools.ant.DirectoryScanner;
 import org.apache.tools.ant.taskdefs.Copy;
 import org.apache.tools.ant.types.FileSet;
+import org.apache.tools.ant.util.FileUtils;
 import org.jenkinsci.plugins.artifactdeployer.ArtifactDeployerException;
 
 /**
@@ -55,15 +58,24 @@ public class LocalCopy {
 
         private final List<File> files;
 
+        private final List<File> unchangedFiles;
+
         private final List<File> directories;
 
-        Result(List<File> files, List<File> directories) {
+        Result(List<File> files, List<File> unchangedFiles, List<File> directories) {
             this.files = files;
+            this.unchangedFiles = unchangedFiles;
             this.directories = directories;
         }
 
+        /** The files that were written. */
         public List<File> getFiles() {
             return files;
+        }
+
+        /** The files that did not have to be written, because an earlier copy of the same file is in the target. */
+        public List<File> getUnchangedFiles() {
+            return unchangedFiles;
         }
 
         public List<File> getDirectories() {
@@ -193,9 +205,34 @@ public class LocalCopy {
             throw new CopyFailedException(
                     "Error on copying file.",
                     be,
-                    new Result(copyTask.getDeployedFilesThatWereNotThere(), copyTask.getDeployedDirectories()));
+                    new Result(
+                            copyTask.getDeployedFilesThatWereNotThere(), List.of(), copyTask.getDeployedDirectories()));
         }
-        return new Result(copyTask.getDeployedFiles(), copyTask.getDeployedDirectories());
+        Set<File> unchangedFiles = findUnchangedFiles(fileSet, flatten, target);
+        copyTask.getDeployedFiles().forEach(unchangedFiles::remove);
+        return new Result(
+                copyTask.getDeployedFiles(), new ArrayList<File>(unchangedFiles), copyTask.getDeployedDirectories());
+    }
+
+    /**
+     * Finds the targets that are the same as their source file. The copy keeps the modification time, so a file with
+     * the size and the time of the source is an earlier copy of it. Ant also skips a file when the one in the target is
+     * newer, but that one is something else.
+     */
+    private static Set<File> findUnchangedFiles(FileSet fileSet, boolean flatten, File target) {
+        long granularity = FileUtils.getFileUtils().getFileTimestampGranularity();
+        DirectoryScanner scanner = fileSet.getDirectoryScanner();
+        Set<File> unchangedFiles = new LinkedHashSet<File>();
+        for (String name : scanner.getIncludedFiles()) {
+            File source = new File(scanner.getBasedir(), name);
+            File targetFile = new File(target, flatten ? source.getName() : name);
+            if (targetFile.isFile()
+                    && targetFile.length() == source.length()
+                    && Math.abs(targetFile.lastModified() - source.lastModified()) <= granularity) {
+                unchangedFiles.add(targetFile);
+            }
+        }
+        return unchangedFiles;
     }
 
     /**
