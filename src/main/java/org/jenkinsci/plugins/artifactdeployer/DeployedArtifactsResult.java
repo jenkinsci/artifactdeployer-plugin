@@ -104,22 +104,7 @@ public class DeployedArtifactsResult {
         }
 
         try {
-            long[] metadata = file.act(new ControllerToAgentFileCallable<long[]>() {
-
-                private static final long serialVersionUID = 1L;
-
-                @Override
-                public long[] invoke(File file, VirtualChannel channel) throws IOException {
-                    if (!file.exists() || file.isDirectory()) {
-                        return null;
-                    }
-
-                    return new long[] {
-                            file.length(),
-                            file.lastModified()
-                    };
-                }
-            });
+            long[] metadata = file.act(new ArtifactMetadataFileCallable());
 
             if (metadata == null) {
                 return ArtifactMetadata.unavailable();
@@ -277,6 +262,29 @@ public class DeployedArtifactsResult {
         }
 
         return null;
+    }
+
+    /**
+     * Reads artifact metadata on the node that owns the file.
+     *
+     * This class must be static so remoting does not serialize the enclosing
+     * {@link DeployedArtifactsResult} instance.
+     */
+    private static final class ArtifactMetadataFileCallable extends ControllerToAgentFileCallable<long[]> {
+
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public long[] invoke(File file, VirtualChannel channel) throws IOException {
+            if (!file.exists() || file.isDirectory()) {
+                return null;
+            }
+
+            return new long[] {
+                    file.length(),
+                    file.lastModified()
+            };
+        }
     }
 
     /**
