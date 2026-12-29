@@ -270,7 +270,7 @@ public class DeployedArtifactsResult {
      * This class must be static so remoting does not serialize the enclosing
      * {@link DeployedArtifactsResult} instance.
      */
-    private static final class ArtifactMetadataFileCallable extends ControllerToAgentFileCallable<long[]> {
+    private static final class ArtifactMetadataFileCallable implements ControllerToAgentFileCallable<long[]> {
 
         private static final long serialVersionUID = 1L;
 
