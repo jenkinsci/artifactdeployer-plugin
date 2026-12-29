@@ -100,6 +100,12 @@ class ArtifactDeployerDeployTest {
 
         HtmlAnchor download = page.getAnchorByText("hello.sh");
         assertNotNull(download, "Artifact filename should be a download link");
+        assertTrue(
+                page.asNormalizedText().contains("7 B"),
+                "Remote artifact size should be displayed instead of Unavailable");
+        assertTrue(
+                !page.asNormalizedText().contains("Unavailable"),
+                "Remote artifact metadata should be available");
 
         Page file = download.click();
 
