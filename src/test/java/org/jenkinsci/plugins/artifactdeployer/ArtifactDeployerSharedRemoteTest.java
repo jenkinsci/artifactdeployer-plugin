@@ -127,6 +127,56 @@ class ArtifactDeployerSharedRemoteTest {
         assertTrue(Files.isRegularFile(remote().resolve("lib.txt")), "the build did not deploy this file");
     }
 
+    @Test
+    void deletingABuildKeepsTheFilesOfAnEntryThatKeepsThem(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(new WriteFiles());
+        project.getPublishersList()
+                .add(new ArtifactDeployerPublisher(List.of(entry("**/*.txt", true), entry("app.txt", false)), false));
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+
+        build.delete();
+
+        assertTrue(Files.isRegularFile(remote().resolve("app.txt")), "the second entry keeps its files");
+        assertFalse(Files.exists(remote().resolve("sub")), "only the first entry deployed this folder");
+    }
+
+    @Test
+    void deletingABuildKeepsTheFilesOfAPostBuildActionThatKeepsThem(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(new WriteFiles());
+        project.getBuildersList()
+                .add(new ArtifactDeployerBuilder(
+                        "**/*.txt", null, null, remote().toString(), false, false, true, false));
+        project.getPublishersList().add(new ArtifactDeployerPublisher(List.of(entry("app.txt", false)), false));
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+
+        build.delete();
+
+        assertTrue(Files.isRegularFile(remote().resolve("app.txt")), "the post-build action keeps its files");
+        assertFalse(Files.exists(remote().resolve("sub")), "only the build step deployed this folder");
+    }
+
+    @Test
+    void deletingABuildDeletesTheFilesThatAllEntriesDelete(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(new WriteFiles());
+        project.getBuildersList()
+                .add(new ArtifactDeployerBuilder(
+                        "**/*.txt", null, null, remote().toString(), false, false, true, false));
+        project.getPublishersList().add(new ArtifactDeployerPublisher(List.of(entry("app.txt", true)), false));
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+
+        build.delete();
+
+        assertFalse(Files.exists(remote()), "no entry keeps its files");
+    }
+
+    private ArtifactDeployerEntry entry(String includes, boolean deleteRemoteArtifacts) {
+        return new ArtifactDeployerEntry(
+                includes, null, null, remote().toString(), false, false, deleteRemoteArtifacts, false);
+    }
+
     private FreeStyleProject projectWithAnUnchangedFile(JenkinsRule j, boolean failNoFilesDeploy) throws Exception {
         FreeStyleProject project = j.createFreeStyleProject();
         project.getBuildersList().add(new WriteUnchangedFile());

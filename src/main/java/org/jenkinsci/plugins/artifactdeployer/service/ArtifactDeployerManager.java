@@ -42,6 +42,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.IntPredicate;
 import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -192,7 +193,8 @@ public class ArtifactDeployerManager {
      *
      * <p>What a later build of the job deployed to the same path belongs to that build, so it is kept. When one is
      * deploying right now, this waits until it has recorded its files. A file that this build did not have to copy,
-     * because it was unchanged, is also kept for the earlier builds that deployed it.
+     * because it was unchanged, is also kept for the earlier builds that deployed it. So is what another entry of this
+     * build deployed to the same path, when that entry keeps its files.
      *
      * @param build        the build that is being deleted
      * @param action       what the build recorded about its deployments
@@ -223,7 +225,7 @@ public class ArtifactDeployerManager {
             Collection<Integer> entryIds,
             VirtualChannel channel) {
         Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
-        Set<String> kept = remotePathsOfLaterBuilds(build);
+        Set<String> kept = remotePathsToKeep(build, action, entryIds);
         // Only needed for unchanged files, because it loads the earlier builds.
         Set<String> earlier =
                 hasUnchangedFiles(info) ? remotePathsOfOtherBuilds(build, AbstractBuild::getPreviousBuild) : Set.of();
@@ -257,6 +259,31 @@ public class ArtifactDeployerManager {
         return info != null && info.values().stream().flatMap(List::stream).anyMatch(file -> !file.isDeployed());
     }
 
+    /**
+     * The files and folders that don't only belong to the deleted entries: the later builds of the job deployed them,
+     * or an entry of this build that keeps its files.
+     */
+    private static Set<String> remotePathsToKeep(
+            AbstractBuild<?, ?> build, ArtifactDeployerBuildAction action, Collection<Integer> entryIds) {
+        Set<String> remotePaths = remotePathsOfLaterBuilds(build);
+        Set<Integer> publisherEntries = action.getPublisherEntriesToDelete();
+        Set<Integer> builderEntries = action.getBuilderEntriesToDelete();
+        if (publisherEntries == null && builderEntries == null) {
+            // Saved by an older version, so it is unknown which entries keep their files.
+            return remotePaths;
+        }
+        // The build step and the post-build action are deleted one after the other, so look at the entries of both.
+        Set<Integer> deleted = new HashSet<Integer>(entryIds);
+        if (publisherEntries != null) {
+            deleted.addAll(publisherEntries);
+        }
+        if (builderEntries != null) {
+            deleted.addAll(builderEntries);
+        }
+        addRemotePaths(remotePaths, action, entryId -> !deleted.contains(entryId));
+        return remotePaths;
+    }
+
     /** The files and folders that the later builds of the job deployed, as they recorded them. */
     private static Set<String> remotePathsOfLaterBuilds(AbstractBuild<?, ?> build) {
         return remotePathsOfOtherBuilds(build, AbstractBuild::getNextBuild);
@@ -267,22 +294,29 @@ public class ArtifactDeployerManager {
         Set<String> remotePaths = new HashSet<String>();
         for (AbstractBuild<?, ?> other = next.apply(build); other != null; other = next.apply(other)) {
             ArtifactDeployerBuildAction action = other.getAction(ArtifactDeployerBuildAction.class);
-            if (action == null) {
-                continue;
-            }
-            Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
-            if (info != null) {
-                for (List<ArtifactDeployerVO> files : info.values()) {
-                    for (ArtifactDeployerVO file : files) {
-                        remotePaths.add(file.getRemotePath());
-                    }
-                }
-            }
-            for (List<String> directories : action.getCreatedDirectories().values()) {
-                remotePaths.addAll(directories);
+            if (action != null) {
+                addRemotePaths(remotePaths, action, entryId -> true);
             }
         }
         return remotePaths;
+    }
+
+    /** Adds the files and folders that a build recorded for the selected entries. */
+    private static void addRemotePaths(
+            Set<String> remotePaths, ArtifactDeployerBuildAction action, IntPredicate isSelected) {
+        Map<Integer, List<ArtifactDeployerVO>> info = action.getDeployedArtifactsInfo();
+        if (info != null) {
+            info.forEach((entryId, files) -> {
+                if (isSelected.test(entryId)) {
+                    files.forEach(file -> remotePaths.add(file.getRemotePath()));
+                }
+            });
+        }
+        action.getCreatedDirectories().forEach((entryId, directories) -> {
+            if (isSelected.test(entryId)) {
+                remotePaths.addAll(directories);
+            }
+        });
     }
 
     /**
@@ -308,8 +342,8 @@ public class ArtifactDeployerManager {
                 remotePaths.addAll(createdDirectories);
             }
         }
-        // They belong to a later build now, so they must not be removed by hand either.
-        remotePaths.removeAll(remotePathsOfLaterBuilds(build));
+        // They also belong to a later build or to an entry that keeps its files, so don't suggest to remove them.
+        remotePaths.removeAll(remotePathsToKeep(build, action, entryIds));
         if (remotePaths.isEmpty()) {
             return;
         }
